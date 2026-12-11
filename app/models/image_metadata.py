@@ -13,8 +13,8 @@ from sqlalchemy.dialects.postgresql import UUID
 from app.database.connection import Base
 
 
-class Image(Base):
-    __tablename__ = "images"
+class ImageMetadata(Base):
+    __tablename__ = "images_metadata"
 
     id = Column(
         BigInteger,
@@ -71,7 +71,13 @@ class Image(Base):
 
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
+    location_accuracy = Column(Float, nullable=True)
 
+    location_source =  Column(
+        Text,
+        nullable=True
+    )
+    
     captured_at = Column(
         DateTime(timezone=True),
         nullable=False

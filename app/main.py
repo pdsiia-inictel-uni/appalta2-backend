@@ -7,7 +7,7 @@ from app.config import settings
 from app.routes.measurements import router as measurements_router
 from app.routes.stations import router as stations_router
 from app.routes.user import router as user_router
-#from app.routes.diagnosis import router as diagnosis_router
+from app.routes.diagnosis import router as diagnosis_router
 from app.routes.scientific_knowledge import router as scientific_knowledge_router
 from app.routes.maps import router as maps_router
 from app.routes.crop_fields import router as crop_fields_router
@@ -49,7 +49,7 @@ app.include_router(measurements_router, prefix=API_PREFIX, tags=["Measurements"]
 app.include_router(stations_router, prefix=API_PREFIX, tags=["Stations"])
 # Módulo Asistente IA (chat por estación). Autocontenido en app/assistant/.
 app.include_router(assistant_router, prefix=API_PREFIX)
-#app.include_router(diagnosis_router, prefix=API_PREFIX)
+app.include_router(diagnosis_router, prefix=API_PREFIX)
 app.include_router(scientific_knowledge_router, prefix=API_PREFIX)
 app.include_router(
     agroclimatic_reports_router,

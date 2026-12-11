@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from app.models.image import Image
+from app.models.image_metadata import ImageMetadata
 from app.models.leaf_condition import LeafCondition
 from app.models.diagnosis import Diagnosis
 from app.models.detected_condition import DetectedLeafCondition
@@ -30,29 +30,40 @@ class UnknownModelClassError(Exception):
 
 
 def _existing_metadata_result(db: Session, item: DiagnosisSyncItem, user_id: int):
+    image_client_uuid = item.image_metadata.image_client_uuid
+
     existing = db.query(Diagnosis).filter(
         Diagnosis.client_uuid == item.diagnosis_client_uuid
     ).first()
+
     if existing is None:
         return None
-    if existing.id_user != user_id:
-        raise SyncConflictError("El diagnóstico ya existe y pertenece a otro usuario.")
 
-    image = db.query(Image).filter(Image.id == existing.id_image).first()
-    if image is None or image.client_uuid != item.image_client_uuid:
-        raise SyncConflictError("El UUID de imagen no coincide con el diagnóstico existente.")
+    if existing.id_user != user_id:
+        raise SyncConflictError(
+            "El diagnóstico ya existe y pertenece a otro usuario."
+        )
+
+    image = db.query(ImageMetadata).filter(
+        ImageMetadata.id == existing.id_image
+    ).first()
+
+    if image is None or image.client_uuid != image_client_uuid:
+        raise SyncConflictError(
+            "El UUID de imagen no coincide con el diagnóstico existente."
+        )
 
     return {
         "diagnosis_client_uuid": item.diagnosis_client_uuid,
-        "image_client_uuid": item.image_client_uuid,
-        "status": existing.sync_status,
+        "image_client_uuid": image_client_uuid,
+        "sync_status": existing.sync_status,
         "image_status": image.optimized_status,
         "id_diagnosis": existing.id,
         "id_image": image.id,
         "message": (
-            "El diagnóstico ya estaba completamente sincronizado."
+            "El diagnóstico y su imagen ya están completamente sincronizados."
             if existing.sync_status == "SYNCED"
-            else "Los metadatos ya están registrados. Falta cargar la imagen optimizada."
+            else "Los datos están registrados. Falta cargar la imagen optimizada."
         ),
     }
 
@@ -63,12 +74,16 @@ def register_diagnosis_metadata(
 ) -> dict:
     """Registra metadatos. La imagen optimizada queda pendiente de carga."""
     try:
+        
+
         existing_result = _existing_metadata_result(db, item, user_id)
         if existing_result:
             return existing_result
-
-        existing_image = db.query(Image).filter(
-            Image.client_uuid == item.image_client_uuid
+        image_data = item.image_metadata
+        image_client_uuid = image_data.image_client_uuid
+        
+        existing_image = db.query(ImageMetadata).filter(
+            ImageMetadata.client_uuid == image_client_uuid
         ).first()
         if existing_image:
             raise SyncConflictError(
@@ -100,23 +115,29 @@ def register_diagnosis_metadata(
                 )
 
         now = datetime.now(timezone.utc)
-        image = Image(
-            client_uuid=item.image_client_uuid,
+        image = ImageMetadata(
+            client_uuid=image_client_uuid,
+
             optimized_storage_path=None,
             optimized_size=None,
             optimized_width=None,
             optimized_height=None,
             optimized_uploaded_at=None,
             optimized_status="PENDING",
+
             original_storage_path=None,
             original_size=None,
             original_width=None,
             original_height=None,
             original_uploaded_at=None,
             original_status="NOT_UPLOADED",
-            latitude=item.latitude,
-            longitude=item.longitude,
-            captured_at=item.captured_at,
+
+            latitude=image_data.latitude,
+            longitude=image_data.longitude,
+            location_accuracy=image_data.location_accuracy,
+            location_source=image_data.location_source,
+
+            captured_at=image_data.captured_at,
             received_at=now,
         )
         db.add(image)
@@ -129,7 +150,7 @@ def register_diagnosis_metadata(
             created_date=item.created_date,
             side_leaf=item.side_leaf,
             received_at=now,
-            sync_status="METADATA_SYNCED",
+            sync_status="DATA_SYNCED",
         )
         db.add(diagnosis)
         db.flush()
@@ -137,15 +158,15 @@ def register_diagnosis_metadata(
         for leaf_condition in item.detected_leaf_conditions:
             db.add(DetectedLeafCondition(
                 id_diagnosis=diagnosis.id,
-                id_class=class_map[leaf_condition.id_class_model].id,
+                id_condition=class_map[leaf_condition.id_class_model].id,
                 probability=Decimal(str(leaf_condition.probability)),
             ))
 
         db.commit()
         return {
             "diagnosis_client_uuid": item.diagnosis_client_uuid,
-            "image_client_uuid": item.image_client_uuid,
-            "status": "METADATA_SYNCED",
+            "image_client_uuid": image_client_uuid,
+            "sync_status": "DATA_SYNCED",
             "image_status": "PENDING",
             "id_diagnosis": diagnosis.id,
             "id_image": image.id,

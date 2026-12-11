@@ -29,7 +29,7 @@ class Diagnosis(Base):
 
     id_image = Column(
         BigInteger,
-        ForeignKey("images.id"),
+        ForeignKey("images_metadata.id"),
         unique=True,
         nullable=False
     )

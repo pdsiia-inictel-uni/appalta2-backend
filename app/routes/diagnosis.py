@@ -34,7 +34,6 @@ from app.models.user import User
 from app.schemas.diagnosis_sync import (
     DiagnosesSyncRequest,
     DiagnosesSyncResponse,
-    DiagnosisSyncResult,
     OptimizedImageBatchResponse,
     DiagnosisSyncStatusResponse,
 )
@@ -50,7 +49,7 @@ from app.services.diagnosis_sync import (
 from app.services.storage_images import StorageService, InvalidImageError
 
 
-from app.models.image import Image
+from app.models.image_metadata import ImageMetadata
 from app.models.diagnosis import Diagnosis
 
 logger = logging.getLogger(__name__)
@@ -64,14 +63,13 @@ storage = StorageService()
 def _error_result(item, message: str):
     return {
         "diagnosis_client_uuid": item.diagnosis_client_uuid,
-        "image_client_uuid": item.image_client_uuid,
-        "status": "ERROR",
+        "image_client_uuid": item.image_metadata.image_client_uuid,
+        "sync_status": "ERROR",
         "image_status": "UNKNOWN",
         "id_diagnosis": None,
         "id_image": None,
         "message": message,
     }
-    
 
 @router.post(
     "/sync/metadata",
@@ -113,7 +111,7 @@ def sync_diagnoses_metadata(
             )
         results.append(result)
 
-    registered = sum(1 for r in results if r["status"] in ("METADATA_SYNCED", "SYNCED"))
+    registered = sum(1 for r in results if r["sync_status"] in ("DATA_SYNCED", "SYNCED"))
     return {
         "total_received": len(request.diagnoses),
         "total_registered": registered,
@@ -214,10 +212,10 @@ def upload_optimized_images_batch(
 
         try:
             image = (
-                db.query(Image)
-                .join(Diagnosis, Diagnosis.id_image == Image.id)
+                db.query(ImageMetadata)
+                .join(Diagnosis, Diagnosis.id_image == ImageMetadata.id)
                 .filter(
-                    Image.client_uuid == image_uuid,
+                    ImageMetadata.client_uuid == image_uuid,
                     Diagnosis.id_user == current_user.id,
                 )
                 .with_for_update()
@@ -361,46 +359,6 @@ def upload_optimized_images_batch(
 
 
 @router.get(
-    "/diagnoses/{diagnosis_client_uuid}/sync-status",
-    response_model=DiagnosisSyncStatusResponse,
-    summary="Consultar el estado de sincronización de un diagnóstico",
-)
-def get_diagnosis_sync_status(
-    diagnosis_client_uuid: UUID,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    diagnosis = (
-        db.query(Diagnosis)
-        .filter(
-            Diagnosis.client_uuid == diagnosis_client_uuid,
-            Diagnosis.id_user == current_user.id,
-        )
-        .first()
-    )
-    if diagnosis is None:
-        raise HTTPException(status_code=404, detail="No se encontró el diagnóstico.")
-
-    image = db.query(Image).filter(Image.id == diagnosis.id_image).first()
-    if image is None:
-        raise HTTPException(status_code=500, detail="El diagnóstico no tiene una imagen asociada válida.")
-
-    pending_items = []
-    if image.optimized_status != "UPLOADED":
-        pending_items.append("optimized_image")
-    return {
-        "diagnosis_client_uuid": diagnosis.client_uuid,
-        "image_client_uuid": image.client_uuid,
-        "status": diagnosis.sync_status,
-        "metadata_status": "REGISTERED",
-        "optimized_image_status": image.optimized_status,
-        "original_image_status": image.original_status,
-        "is_fully_synced": diagnosis.sync_status == "SYNCED",
-        "pending_items": pending_items,
-    }
-
-
-@router.get(
     "/{diagnosis_client_uuid}/sync-status",
     response_model=DiagnosisSyncStatusResponse,
     summary="Consultar el estado de sincronización de un diagnóstico",
@@ -421,7 +379,7 @@ def get_diagnosis_sync_status(
     if diagnosis is None:
         raise HTTPException(status_code=404, detail="No se encontró el diagnóstico.")
 
-    image = db.query(Image).filter(Image.id == diagnosis.id_image).first()
+    image = db.query(ImageMetadata).filter(ImageMetadata.id == diagnosis.id_image).first()
     if image is None:
         raise HTTPException(status_code=500, detail="El diagnóstico no tiene una imagen asociada válida.")
 
