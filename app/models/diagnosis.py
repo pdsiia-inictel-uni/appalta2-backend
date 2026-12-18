@@ -39,7 +39,12 @@ class Diagnosis(Base):
         ForeignKey("users.id"),
         nullable=False
     )
-
+        
+    id_tree = Column(
+        Integer,
+        nullable=True
+    )
+    
     created_date = Column(
         DateTime(timezone=True),
         nullable=False

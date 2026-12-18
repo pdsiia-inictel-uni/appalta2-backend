@@ -12,7 +12,7 @@ import difflib
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from app.assistant.chat.planner import COUNT, DIAGNOSIS, LATEST, STATS, PlannedCall
 from app.assistant.domain.dates import extract_date_range, normalize_text
@@ -233,6 +233,18 @@ def _stats_plan(
     period = _period(rest, today, "ultimos_7_dias")
     calls = [PlannedCall(STATS, {"sensor": s, **period}) for s in sensors]
     return CommandPlan(calls=calls, render=lambda outs, now: _render_stats(outs, metric))
+
+
+def extract_station_code(message: str) -> Optional[str]:
+    """
+    Extrae el código de estación de un mensaje.
+    Formato esperado: EST002-PALTAS
+    """
+    pattern = r'\bEST\d{3}-PALTAS\b'
+
+    match = re.search(pattern, message, re.IGNORECASE)
+
+    return match.group(0).upper() if match else None
 
 
 def resolve_command_reply(reply: str, pending: str) -> str | None:

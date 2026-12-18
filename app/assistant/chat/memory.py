@@ -28,6 +28,14 @@ class QueryContext:
     fecha_fin: Optional[str] = None
     # Pregunta que espera "¿ambiente o del suelo?": se completa con la respuesta del usuario.
     pending_question: Optional[str] = None
+      # Código de estación (opcional)
+    station_code: Optional[str] = None
+    # Tipo de aclaración pendiente: station | sensor_type
+    pending_clarification: Optional[str] = None
+
+    diagnosis_condition: str | None = None
+    diagnosis_metric: str | None = None
+
 
 
 class ConversationStore(Protocol):

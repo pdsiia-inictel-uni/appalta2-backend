@@ -109,6 +109,127 @@ async def chat_stream(
     )
 
 
+@router.post("/chatbot/stream")
+async def chat_stream(
+    body: ChatRequest,
+    user: str = Depends(get_current_user),
+    service: ChatService = Depends(get_chat_service),
+) -> StreamingResponse:
+    """Respuesta en streaming (Server-Sent Events): `tool`, `delta`, `reset`, `done` y `error`."""
+    # La estación se valida antes de abrir el stream para responder 404 normal.
+    #if not await service.station_exists(station_code):
+    #    raise HTTPException(status.HTTP_404_NOT_FOUND, "Estación no encontrada")
+    async def events() -> AsyncIterator[str]:
+        try:
+
+            # CASO 1: Confirmación de sincronización.
+            if body.action_id:
+
+                if not body.sync_status:
+                    yield _sse(
+                        "error",
+                        {"message": "Falta el estado de sincronización."}
+                    )
+                    return
+
+                if body.sync_status == "FAILED":
+                    yield _sse(
+                        "error",
+                        {
+                            "message": (
+                                "La sincronización de diagnósticos "
+                                "no pudo completarse."
+                            )
+                        }
+                    )
+                    return
+
+                print("user:", user)
+                stream = service.resume_after_sync(
+                    action_id=body.action_id,
+                    user_id=str(user),
+                    session_id=body.session_id,
+                    synced_records=body.synced_records
+                )
+
+            # CASO 2: Pregunta normal.
+            else:
+
+                if not body.question.strip():
+                    yield _sse(
+                        "error",
+                        {"message": "La pregunta no puede estar vacía."}
+                    )
+                    return
+                print("general_ask_stream user:", user)
+                stream = service.general_ask_stream(
+                    body.question,
+                    str(user),
+                    body.session_id
+                )
+
+            # Ambos casos utilizan exactamente el mismo formato SSE.
+            async for event in stream:
+                if event.type == "done":
+                    print("========== SSE DEBUG ==========")
+
+                    print("ChatResult:")
+                    print(event.result)
+
+                    response = _to_response(event.result)
+
+                    print("ChatResponse:")
+                    print(response)
+
+                    payload = response.model_dump()
+
+                    print("SSE PAYLOAD:")
+                    print(payload)
+
+                    print("==============================")
+
+                    yield _sse("done", payload)
+
+                elif event.type == "tool":
+                    yield _sse("tool", {"name": event.tool})
+
+                elif event.type == "reset":
+                    yield _sse("reset", {})
+
+                elif event.type == "delta":
+                    yield _sse("delta", {"text": event.text})
+
+        except ValueError as exc:
+            yield _sse("error", {"message": str(exc)})
+
+        except LLMBusyError:
+            yield _sse(
+                "error",
+                {"message": "Asistente ocupado, intenta en unos segundos"}
+            )
+
+        except LLMError:
+            logger.exception("Fallo del modelo (stream)")
+            yield _sse("error", {"message": OUT_OF_SERVICE_MESSAGE})
+
+        except Exception:
+            logger.exception("Error en el flujo del chat")
+            yield _sse(
+                "error",
+                {"message": "No se pudo procesar la solicitud."}
+            )
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no"
+        },
+    )
+
+
+
 @router.get("/chat/{station_code}/commands", response_model=CommandsResponse)
 async def chat_commands(
     station_code: str = StationCode,
@@ -165,6 +286,8 @@ def _to_response(result: ChatResult) -> ChatResponse:
         tools=[asdict(t) for t in result.tools],
         duration_ms=result.duration_ms,
         quick_replies=result.quick_replies,
+        action_required=result.action_required,
+        action_id=result.action_id,
     )
 
 

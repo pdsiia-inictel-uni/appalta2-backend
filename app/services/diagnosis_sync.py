@@ -11,7 +11,7 @@ from app.models.image_metadata import ImageMetadata
 from app.models.leaf_condition import LeafCondition
 from app.models.diagnosis import Diagnosis
 from app.models.detected_condition import DetectedLeafCondition
-
+from app.models.tree import Tree
 from app.schemas.diagnosis_sync import DiagnosisSyncItem
 
 from app.services.storage_images import StorageService
@@ -79,6 +79,21 @@ def register_diagnosis_metadata(
         existing_result = _existing_metadata_result(db, item, user_id)
         if existing_result:
             return existing_result
+
+        tree = None
+
+        if item.tree_client_uuid is not None:
+            tree = db.query(Tree).filter(
+                Tree.client_uuid == item.tree_client_uuid
+            ).first()
+
+            if tree is None:
+                raise SyncConflictError(
+                    "El árbol indicado no existe en el servidor. "
+                    "Verifica que haya sido sincronizado previamente."
+                )
+                    
+
         image_data = item.image_metadata
         image_client_uuid = image_data.image_client_uuid
         
@@ -147,6 +162,7 @@ def register_diagnosis_metadata(
             client_uuid=item.diagnosis_client_uuid,
             id_image=image.id,
             id_user=user_id,
+            id_tree=tree.id if tree else None,
             created_date=item.created_date,
             side_leaf=item.side_leaf,
             received_at=now,

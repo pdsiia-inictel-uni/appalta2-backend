@@ -38,6 +38,7 @@ from app.schemas.diagnosis_sync import (
     DiagnosisSyncStatusResponse,
 )
 
+from app.schemas.tree_sync import TreeSyncItemResult, TreesSyncRequest, TreesSyncResponse
 from app.services.auth import get_current_user
 
 from app.services.diagnosis_sync import (
@@ -51,6 +52,7 @@ from app.services.storage_images import StorageService, InvalidImageError
 
 from app.models.image_metadata import ImageMetadata
 from app.models.diagnosis import Diagnosis
+from app.services.tree_sync_service import TreeSyncConflictError, UnknownCropFieldError, register_tree_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +60,8 @@ router = APIRouter(
     prefix="/diagnoses",
     tags=["Diagnoses"]
 )
+
+
 storage = StorageService()
 
 def _error_result(item, message: str):
@@ -396,3 +400,71 @@ def get_diagnosis_sync_status(
         "is_fully_synced": diagnosis.sync_status == "SYNCED",
         "pending_items": pending_items,
     }
+
+
+@router.post(
+    "/sync/trees/metadata",
+    response_model=TreesSyncResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Registrar metadatos de árboles",
+)
+def sync_trees_metadata(
+    request: TreesSyncRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    results = []
+
+    for item in request.trees:
+        try:
+            result = register_tree_metadata(
+                db=db,
+                item=item,
+                user_id=current_user.id,
+            )
+
+            results.append(
+                TreeSyncItemResult(
+                    client_uuid=item.client_uuid,
+                    id_tree=result["id_tree"],
+                    sync_status=result["sync_status"],
+                    message=result["message"],
+                )
+            )
+
+        except (UnknownCropFieldError, TreeSyncConflictError) as exc:
+            results.append(
+                TreeSyncItemResult(
+                    client_uuid=item.client_uuid,
+                    sync_status="ERROR",
+                    message=str(exc),
+                )
+            )
+
+        except Exception:
+            db.rollback()
+
+            logger.exception(
+                "Error registrando árbol client_uuid=%s",
+                item.client_uuid,
+            )
+
+            results.append(
+                TreeSyncItemResult(
+                    client_uuid=item.client_uuid,
+                    sync_status="ERROR",
+                    message="Error interno al registrar el árbol.",
+                )
+            )
+
+    registered = sum(
+        1 for result in results
+        if result.sync_status == "DATA_SYNCED"
+    )
+
+    return TreesSyncResponse(
+        total_received=len(request.trees),
+        total_registered=registered,
+        total_failed=len(results) - registered,
+        results=results,
+    )

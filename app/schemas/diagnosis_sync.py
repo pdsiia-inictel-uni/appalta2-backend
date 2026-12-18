@@ -29,6 +29,7 @@ class DetectedLeafConditionSyncItem(BaseModel):
 class DiagnosisSyncItem(BaseModel):
     diagnosis_client_uuid: UUID
     created_date: datetime
+    tree_client_uuid: Optional[UUID] = None
     side_leaf: Literal["haz", "enves"]
     detected_leaf_conditions: list[DetectedLeafConditionSyncItem] = Field(
         default_factory=list,

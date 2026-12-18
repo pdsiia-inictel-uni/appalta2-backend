@@ -25,6 +25,7 @@ from typing import Any
 from app.assistant.chat.memory import QueryContext
 from app.assistant.domain.dates import extract_date_range, infer_relative_period, normalize_text
 from app.assistant.domain.sensors import SENSORS
+from app.assistant.tools.station_tools import DIAGNOSIS_ANALYTICS
 
 LATEST = "lecturas_actuales"
 STATS = "estadisticas_sensor"
@@ -78,9 +79,22 @@ _KNOWLEDGE = re.compile(
 
 # Preguntas sobre lo que ya se respondió, no sobre datos nuevos.
 _META = re.compile(
-    r"presentad|mencionad|anterior|me diste|me dijiste|dijiste|te refieres|refieres|a que (?:dato|valor|te)"
-    r"|que significa|explica(?:me)? (?:eso|mejor|la respuesta)|no entiendo|de donde sale"
+    r"\b("
+    r"mencionad[oa]s?|"
+    r"anterior(?:mente)?|"
+    r"me\s+diste|"
+    r"me\s+dijiste|"
+    r"dijiste|"
+    r"te\s+refieres|"
+    r"refieres|"
+    r"a\s+que\s+(?:dato|valor|te)|"
+    r"que\s+significa|"
+    r"explica(?:me)?\s+(?:eso|mejor|la\s+respuesta)|"
+    r"no\s+entiendo|"
+    r"de\s+donde\s+sale"
+    r")\b"
 )
+
 _CURRENT = re.compile(
     r"\bahora\b|actual|en este momento|ultim[oa] (?:lectura|medicion|registro|dato|valor)"
     r"|como (?:esta|estan)\b|cuanto (?:marca|esta|hay)|que (?:temperatura|humedad) hace"
@@ -181,7 +195,7 @@ def is_out_of_scope(question: str, context: QueryContext | None) -> bool:
     text = normalize_text(question)
     if _GREETING.search(text) or _META.search(text) or _OTHER_STATION.search(text) or _is_sensor_clarification(text):
         return False
-    if detect_sensors(text) or _DOMAIN.search(text) or _CLIMATE.search(text) or _ADVICE.search(text):
+    if detect_sensors(text) or detect_diagnosis_condition(text) or _DOMAIN.search(text) or _CLIMATE.search(text) or _ADVICE.search(text):
         return False
     if _COUNT.search(text) or _UNMEASURED.search(text):
         return False
@@ -233,6 +247,105 @@ def answer_from_context(question: str, context: QueryContext | None) -> str | No
         when = f" del {start:%d/%m/%Y}" if start == end else f" del {start:%d/%m/%Y} al {end:%d/%m/%Y}"
     return f"El dato que te di corresponde a la {what} (datos de la estación{when})."
 
+# Métricas que puede consultar
+REPORT_COUNT = "REPORT_COUNT"
+TREE_COUNT = "TREE_COUNT"
+EXISTS = "EXISTS"
+TOP_TREE = "TOP_TREE"
+
+# Herramientas de diagnósticos móviles
+DIAGNOSIS_REPORTS = "count_diagnosis_reports"
+DIAGNOSIS_TREES = "count_affected_trees"
+DIAGNOSIS_EXISTS = "check_diagnosis_detected"
+
+# Detectar condiciones fitosanitarias
+_DIAGNOSIS_CONDITION = re.compile(
+    r"\b("
+    r"aranitas?(?:\s+rojas?)?|"
+    r"acaros?\s+rojos?|"
+    r"acaros?\s+marrones?|"
+    r"moscas?(?:\s+blancas?)?|"
+    r"queresas?|"
+    r"saludables?|"
+    r"sanos?|"
+    r"sanas?"
+    r")\b"
+)
+
+
+# Cantidad de reportes o diagnósticos
+_DIAGNOSIS_REPORT_COUNT = re.compile(
+    r"\b("
+    r"cuantos?\s+(?:de\s+)?(?:reportes?|registros?|casos?|diagnosticos?)|"
+    r"cuantas?\s+veces|"
+    r"numero\s+de\s+(?:reportes?|registros?|casos?|diagnosticos?|identificaciones?)|"
+    r"total\s+de\s+(?:reportes?|registros?|casos?|diagnosticos?|identificaciones?)|"
+    r"cantidad\s+de\s+(?:reportes?|registros?|casos?|diagnosticos?|identificaciones?)|"
+    r"veces\s+(?:se\s+)?(?:ha\s+)?identificad[oa]s?|"
+    r"cuantos?\s+(?:se\s+)?(?:han\s+)?identificad[oa]s?"
+    r")\b"
+)
+
+
+# Cantidad de árboles afectados
+_DIAGNOSIS_TREE_COUNT = re.compile(
+    r"\b("
+    r"cuantos?\s+arbol(?:es)?|"
+    r"numero\s+de\s+arbol(?:es)?|"
+    r"cantidad\s+de\s+arbol(?:es)?|"
+    r"total\s+de\s+arbol(?:es)?|"
+    r"arbol(?:es)?\s+(?:afectados?|con\s+detecciones?|con\s+registros?)"
+    r")\b"
+)
+
+
+# Árbol con más registros
+_DIAGNOSIS_TOP_TREE = re.compile(
+    r"\b("
+    r"que\s+arbol(?:es)?\s+(?:tiene|tienen|presenta|presentan)\s+mas|"
+    r"cual\s+es\s+el\s+arbol\s+(?:con\s+)?mas|"
+    r"arbol\s+con\s+mas\s+(?:registros|reportes|diagnosticos)|"
+    r"mayor\s+cantidad\s+de\s+(?:registros|reportes)\s+por\s+arbol"
+    r")\b"
+)
+
+# Preguntas de existencia o detección
+_DIAGNOSIS_EXISTENCE = re.compile(
+    r"\b("
+    r"se\s+ha\s+detectado|"
+    r"se\s+detectaron|"
+    r"se\s+detecto|"
+    r"hay\s+(?:detecciones?|presencia)|"
+    r"existe\s+(?:alguna\s+)?deteccion|"
+    r"hubo\s+(?:alguna\s+)?deteccion|"
+    r"se\s+presento|"
+    r"se\s+presentaron"
+    r")\b"
+)
+
+
+
+def detect_diagnosis_condition(text: str) -> str | None:
+    text = normalize_text(text)
+
+    if re.search(
+        r"\b(aranitas?(?:\s+rojas?)?|acaros?\s+rojos?|acaros?\s+marrones?)\b",
+        text
+    ):
+        return "ARANITA_ROJA"
+
+    if re.search(r"\bmoscas?(?:\s+blancas?)?\b", text):
+        return "MOSCA_BLANCA"
+
+    if re.search(r"\bqueresas?\b", text):
+        return "QUERESA"
+
+    if re.search(r"\b(saludables?|sanos?|sanas?)\b", text):
+        return "SALUDABLE"
+
+    return None
+
+
 
 @dataclass
 class PlannedCall:
@@ -240,62 +353,307 @@ class PlannedCall:
     arguments: dict[str, Any] = field(default_factory=dict)
 
 
-def plan_tool_calls(question: str, context: QueryContext | None, today: date) -> list[PlannedCall]:
-    """Herramientas a ejecutar antes de consultar al modelo (lista vacía = decide el modelo)."""
+
+def plan_diagnosis_calls(
+    text: str,
+    today: date
+) -> list[PlannedCall]:
+
+    condition = detect_diagnosis_condition(text)
+
+    print("\n========== DIAGNOSTIC PLANNER ==========")
+    print("Pregunta normalizada:", text)
+    print("Condición:", condition)
+    print("TREE_COUNT:", bool(_DIAGNOSIS_TREE_COUNT.search(text)))
+    print("REPORT_COUNT:", bool(_DIAGNOSIS_REPORT_COUNT.search(text)))
+    print("TOP_TREE:", bool(_DIAGNOSIS_TOP_TREE.search(text)))
+    print("EXISTS:", bool(_DIAGNOSIS_EXISTENCE.search(text)))
+
+    if condition is None:
+        return []
+
+    period = _period_from_question(text, today) or {}
+
+    # Importante: TOP_TREE debe evaluarse antes de TREE_COUNT.
+    if _DIAGNOSIS_TOP_TREE.search(text):
+        metric = TOP_TREE
+
+    elif _DIAGNOSIS_TREE_COUNT.search(text):
+        metric = TREE_COUNT
+
+    elif _DIAGNOSIS_REPORT_COUNT.search(text):
+        metric = REPORT_COUNT
+
+    elif _DIAGNOSIS_EXISTENCE.search(text):
+        metric = EXISTS
+
+    else:
+        return []
+
+    # Solo enviamos los argumentos que acepta el repositorio.
+    date_args = {
+        key: period[key]
+        for key in ("fecha_inicio", "fecha_fin")
+        if period.get(key) is not None
+    }
+
+    return [
+        PlannedCall(
+            DIAGNOSIS_ANALYTICS,
+            {
+                "metric": metric,
+                "condition": condition,
+                **date_args
+            }
+        )
+    ]
+
+
+def plan_tool_calls(
+    question: str,
+    context: QueryContext | None,
+    today: date
+) -> list[PlannedCall]:
+
+    """Herramientas a ejecutar antes de consultar al modelo."""
+
     text = normalize_text(question)
-    if _META.search(text) or _OTHER_STATION.search(text) or _is_sensor_clarification(text):
+
+    if (
+        _META.search(text)
+        or _OTHER_STATION.search(text)
+        or _is_sensor_clarification(text)
+    ):
         return []
+    # ==================================================
+    # 1. CONSULTAS NUEVAS DE DIAGNÓSTICOS FITOSANITARIOS
+    # ==================================================
+     # 1. Primero identificar consultas fitosanitarias.
+    diagnosis_calls = plan_diagnosis_calls(text, today)
+
+    if diagnosis_calls:
+        return diagnosis_calls
+
+    # 2. Después comprobar si está fuera del alcance.
     if is_out_of_scope(question, context) or clarification_for(question, context):
+        print("Fuera del alcance")
         return []
+
+    # 2. SEGUIMIENTOS DE DIAGNÓSTICOS FITOSANITARIOS
+    # ==================================================
+
+    if (
+        context
+        and context.tool == DIAGNOSIS_ANALYTICS
+        and context.diagnosis_condition
+    ):
+
+        period = _period_from_question(text, today)
+
+        is_follow_up = (
+            bool(_FOLLOW_UP.search(text))
+            or _is_short_follow_up(text)
+            or period is not None
+        )
+
+        if is_follow_up:
+
+            # Si el usuario menciona un nuevo periodo,
+            # se utiliza. De lo contrario, se conserva el anterior.
+            if period is not None:
+                date_args = {
+                    key: period[key]
+                    for key in ("fecha_inicio", "fecha_fin")
+                    if period.get(key) is not None
+                }
+            else:
+                date_args = {
+                    "fecha_inicio": context.fecha_inicio,
+                    "fecha_fin": context.fecha_fin
+                }
+
+                date_args = {
+                    key: value
+                    for key, value in date_args.items()
+                    if value is not None
+                }
+
+            # Identificar si desea cambiar la operación.
+            if _DIAGNOSIS_TOP_TREE.search(text):
+                metric = TOP_TREE
+
+            elif _DIAGNOSIS_TREE_COUNT.search(text):
+                metric = TREE_COUNT
+
+            elif _DIAGNOSIS_REPORT_COUNT.search(text):
+                metric = REPORT_COUNT
+
+            elif _DIAGNOSIS_EXISTENCE.search(text):
+                metric = EXISTS
+
+            else:
+                # Si no especifica otra operación,
+                # se conserva la anterior.
+                metric = context.diagnosis_metric
+
+            if metric:
+                return [
+                    PlannedCall(
+                        DIAGNOSIS_ANALYTICS,
+                        {
+                            "metric": metric,
+                            "condition": context.diagnosis_condition,
+                            **date_args
+                        }
+                    )
+                ]
+
+    # ==================================================
+    # 3. CONSULTAS METEOROLÓGICAS EXISTENTES
+    # ==================================================
 
     sensors = detect_sensors(text, context)
     period = _period_from_question(text, today)
+
     if _COUNT.search(text):
-        # Sin periodo: el de la consulta anterior o, si no hay, el mes en curso.
-        period = period or (_period_from_context(context) if context and context.fecha_inicio else {"periodo": "este_mes"})
+
+        # Sin periodo: el de la consulta anterior o el mes actual.
+        period = period or (
+            _period_from_context(context)
+            if context and context.fecha_inicio
+            else {"periodo": "este_mes"}
+        )
+
         sensor = {"sensor": sensors[0]} if len(sensors) == 1 else {}
-        return [PlannedCall(COUNT, {**period, **sensor})]
-    if _KNOWLEDGE.search(text) and period is None and not _CURRENT.search(text) and not _ASKS_ADVICE.search(text):
-        return []  # el modelo responde con las referencias de palta Hass (y consulta datos si lo necesita)
+
+        return [
+            PlannedCall(
+                COUNT,
+                {
+                    **period,
+                    **sensor
+                }
+            )
+        ]
+
+    if (
+        _KNOWLEDGE.search(text)
+        and period is None
+        and not _CURRENT.search(text)
+        and not _ASKS_ADVICE.search(text)
+    ):
+        return []
+
     wants_stats = bool(_STAT.search(text))
-    wants_advice = bool(_ADVICE.search(text) or _ASKS_ADVICE.search(text))
+    wants_advice = bool(
+        _ADVICE.search(text) or _ASKS_ADVICE.search(text)
+    )
     wants_current = bool(_CURRENT.search(text)) and period is None
 
     if sensors:
+
         if wants_current and not wants_stats:
             return [PlannedCall(LATEST)]
+
         if period is None:
-            follows_stats = context is not None and context.tool in (STATS, DIAGNOSIS)
+            follows_stats = (
+                context is not None
+                and context.tool in (STATS, DIAGNOSIS)
+            )
+
             if not (wants_stats or wants_advice or follows_stats):
                 return [PlannedCall(LATEST)]
+
             period = _period_from_context(context)
-        return [PlannedCall(STATS, {"sensor": s, **period}) for s in sensors[:_MAX_SENSORS]]
+
+        return [
+            PlannedCall(STATS, {"sensor": s, **period})
+            for s in sensors[:_MAX_SENSORS]
+        ]
 
     if wants_advice or _CLIMATE.search(text):
+
         if period is None and wants_current and not wants_advice:
             return [PlannedCall(LATEST)]
+
         if period is None and not wants_advice and not wants_stats:
             return [PlannedCall(LATEST)]
-        # Un diagnóstico sin periodo mira la última semana (más representativa que un solo día).
-        return [PlannedCall(DIAGNOSIS, period or {"periodo": "ultimos_7_dias"})]
+
+        return [
+            PlannedCall(
+                DIAGNOSIS,
+                period or {"periodo": "ultimos_7_dias"}
+            )
+        ]
 
     if _UNMEASURED.search(text):
-        return []  # el modelo explica que la estación no tiene ese sensor
-    # "¿y la del suelo?" tras la temperatura ambiente: mismo tipo de sensor, en el otro lugar.
-    if context and context.tool == STATS and context.sensors and _FOLLOW_UP.search(text):
-        if (place := _PLACE_FOLLOW_UP.search(text)) and (switched := _switch_place(context.sensors, place)):
+        return []
+
+    # Seguimiento meteorológico: cambio de ubicación del sensor.
+    if (
+        context
+        and context.tool == STATS
+        and context.sensors
+        and _FOLLOW_UP.search(text)
+    ):
+
+        if (
+            (place := _PLACE_FOLLOW_UP.search(text))
+            and (switched := _switch_place(context.sensors, place))
+        ):
             period = period or _period_from_context(context)
-            return [PlannedCall(STATS, {"sensor": s, **period}) for s in switched]
-    # "¿y el mínimo?", "¿y en agosto?": mismos sensores que la consulta anterior. Un periodo solo
-    # cuenta como seguimiento si la pregunta es corta ("en agosto?"), no "¿cómo estuvo X ayer?".
-    if context and context.sensors and (wants_stats or _FOLLOW_UP.search(text) or _is_short_follow_up(text)):
+
+            return [
+                PlannedCall(STATS, {"sensor": s, **period})
+                for s in switched
+            ]
+
+    # Seguimiento meteorológico: mínimo, máximo, otro periodo, etc.
+    if (
+        context
+        and context.sensors
+        and (
+            wants_stats
+            or _FOLLOW_UP.search(text)
+            or _is_short_follow_up(text)
+        )
+    ):
+
         if context.tool == STATS:
+
             period = period or _period_from_context(context)
-            return [PlannedCall(STATS, {"sensor": s, **period}) for s in context.sensors[:_MAX_SENSORS]]
-    if context and context.tool in (DIAGNOSIS, COUNT) and period and _FOLLOW_UP.search(text):
-        sensor = {"sensor": context.sensors[0]} if context.tool == COUNT and context.sensors else {}
-        return [PlannedCall(context.tool, {**period, **sensor})]
+
+            return [
+                PlannedCall(STATS, {"sensor": s, **period})
+                for s in context.sensors[:_MAX_SENSORS]
+            ]
+
+    # Seguimiento de diagnósticos meteorológicos existentes.
+    if (
+        context
+        and context.tool in (DIAGNOSIS, COUNT)
+        and period
+        and _FOLLOW_UP.search(text)
+    ):
+
+        sensor = (
+            {"sensor": context.sensors[0]}
+            if context.tool == COUNT and context.sensors
+            else {}
+        )
+
+        return [
+            PlannedCall(
+                context.tool,
+                {
+                    **period,
+                    **sensor
+                }
+            )
+        ]
+
     return []
+
 
 
 def detect_sensors(text: str, context: QueryContext | None = None) -> list[str]:
@@ -374,6 +732,28 @@ def clarification_for(question: str, context: QueryContext | None) -> str | None
         )
     kind = kinds[0]
     return f'¿Te refieres a la {kind} ambiente (del aire) o a la {kind} del suelo? Responde "ambiente", "suelo" o "ambos".'
+
+def requires_station(question: str) -> bool:
+    """Determina si la pregunta requiere consultar datos de una estación."""
+
+    text = normalize_text(question)
+
+    if _META.search(text) or _OTHER_STATION.search(text):
+        return False
+
+    if _ADVICE.search(text):
+        return False
+
+    if _KNOWLEDGE.search(text) and _period_from_question(text, date.today()) is None:
+        return False
+
+    # Consultas generales sobre el clima o las condiciones actuales.
+    if _CLIMATE.search(text):
+        return True
+
+    sensors, ambiguous = _detect(text, None)
+
+    return bool(sensors or ambiguous)
 
 
 def resolve_clarification(question: str, context: QueryContext | None) -> str | None:

@@ -1,5 +1,5 @@
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -23,6 +23,18 @@ class ChatRequest(BaseModel):
         return v
 
 
+
+class ChatRequest(BaseModel):
+    question: str = Field(default="", examples=["¿Cuál fue la temperatura máxima de ayer?"])
+    # La app genera un id por conversación; si no lo envía, se crea uno nuevo.
+    session_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
+
+     # Datos para confirmar una sincronización.
+    action_id: str | None = None
+    sync_status: Literal["SUCCESS", "PARTIAL", "FAILED"] | None = None
+    synced_records: int = 0
+
+        
 class ToolUsage(BaseModel):
     name: str
     arguments: dict[str, Any]
@@ -31,12 +43,14 @@ class ToolUsage(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str
-    station_code: str
+    station_code: str | None = None
     session_id: str
     tools: list[ToolUsage]
     duration_ms: int
     # Respuestas sugeridas para mostrar como botones (p. ej. tras "¿aire o suelo?")
     quick_replies: list[str] = []
+    action_required: str | None = None
+    action_id: str | None = None
 
 
 class CommandInfo(BaseModel):

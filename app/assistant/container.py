@@ -14,6 +14,7 @@ from app.assistant.chat.memory import InMemoryConversationStore
 from app.assistant.chat.service import ChatService
 from app.assistant.config import AssistantSettings, get_settings
 from app.assistant.data.db import create_db_engine
+from app.assistant.data.diagnosis_repository import SqlDiagnosisRepository
 from app.assistant.data.repository import SqlMeasurementRepository
 from app.assistant.llm.ollama import OllamaClient
 
@@ -30,7 +31,10 @@ class AssistantContainer:
             ttl_seconds=settings.chat_session_ttl_seconds,
             max_sessions=settings.chat_max_sessions,
         )
-        self.chat_service = ChatService(settings, self.llm, SqlMeasurementRepository(self.engine), memory, clock=clock)
+
+        diagnosis_repo = SqlDiagnosisRepository(self.engine)
+        
+        self.chat_service = ChatService(settings, self.llm, SqlMeasurementRepository(self.engine), memory, diagnosis_repo=diagnosis_repo ,clock=clock)
         logger.info("Asistente IA inicializado (modelo=%s, ollama=%s)", settings.llm_model, settings.llm_base_url)
 
     async def aclose(self) -> None:
