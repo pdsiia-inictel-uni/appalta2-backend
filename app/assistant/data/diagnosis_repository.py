@@ -9,7 +9,7 @@ from app.models.diagnosis import Diagnosis
 from app.models.detected_condition import DetectedLeafCondition
 from app.models.leaf_condition import LeafCondition
 from app.models.tree import Tree
-
+PERU_TZ = ZoneInfo("America/Lima")
 
 class SqlDiagnosisRepository:
 
@@ -69,8 +69,8 @@ class SqlDiagnosisRepository:
             start_datetime = datetime.combine(
                 start_date,
                 dt_time.min,
-                tzinfo=timezone.utc
-            )
+                tzinfo=PERU_TZ
+            ).astimezone(timezone.utc)
 
         if fecha_fin:
             end_date = (
@@ -82,8 +82,8 @@ class SqlDiagnosisRepository:
             end_datetime = datetime.combine(
                 end_date + timedelta(days=1),
                 dt_time.min,
-                tzinfo=timezone.utc
-            )
+                tzinfo=PERU_TZ
+            ).astimezone(timezone.utc)
 
         return start_datetime, end_datetime
 
@@ -98,6 +98,13 @@ class SqlDiagnosisRepository:
         fecha_inicio=None,
         fecha_fin=None
     ):
+
+        print("========== DIAGNOSIS DEBUG ==========")
+        print("Condition:", condition)
+        print("Condition IDs:", self.CONDITIONS.get(condition.upper()))
+        print("Fecha inicio:", fecha_inicio)
+        print("Fecha fin:", fecha_fin)
+        print("====================================")
 
         condition_ids = self.CONDITIONS.get(condition.upper())
 
@@ -170,7 +177,7 @@ class SqlDiagnosisRepository:
                 fecha_inicio,
                 fecha_fin
             )
-
+            print("Total resultados base:", base.count())
             # 1. Resumen general por parcela
             results = (
                 base.with_entities(

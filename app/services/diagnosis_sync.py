@@ -19,7 +19,7 @@ from app.services.storage_images import StorageService
 
 logger = logging.getLogger(__name__)
 
-storage = StorageService()
+#storage = StorageService()
 
 class SyncConflictError(Exception):
     pass
