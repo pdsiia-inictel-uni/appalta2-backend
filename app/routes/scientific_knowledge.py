@@ -7,13 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
 from app.schemas.scientific_knowledge import (
-    ScientificEvidenceQuery,
     ScientificEvidenceSearchResponse,
 )
 from app.services.scientific_knowledge import (
     ScientificKnowledgeService,
 )
 
+from app.services.auth import verify_token
 from app.services.scientific_assistant import (
     ScientificAssistantService
 )
@@ -81,7 +81,8 @@ def search_scientific_temporal_patterns(
 @router.post(
     "/ask",
     response_model=ScientificQuestionResponse,
-    summary="Consultar asistente científico agronómico"
+    summary="Consultar asistente científico agronómico",
+    dependencies=[Depends(verify_token)],
 )
 def ask_scientific_assistant(
     request: ScientificQuestionRequest,

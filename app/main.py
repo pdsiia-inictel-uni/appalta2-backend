@@ -4,6 +4,7 @@ from fastapi import FastAPI
 
 from app.assistant import assistant_router
 from app.config import settings
+from app.config.security_headers import SecurityHeadersMiddleware
 from app.routes.measurements import router as measurements_router
 from app.routes.stations import router as stations_router
 from app.routes.user import router as user_router
@@ -33,16 +34,17 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.docs_enabled else None,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5500",
-        "http://127.0.0.1:5500"
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(SecurityHeadersMiddleware)
+
+# Solo para probar páginas locales; la app móvil no usa CORS
+if not settings.is_production:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5500", "http://127.0.0.1:5500"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 app.include_router(user_router, prefix=API_PREFIX, tags=["Users"])
 app.include_router(measurements_router, prefix=API_PREFIX, tags=["Measurements"])

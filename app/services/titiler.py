@@ -1,14 +1,6 @@
-
-import os
 import httpx
-from dotenv import load_dotenv
 
-load_dotenv()
-
-TITILER_URL = os.getenv(
-    "TITILER_URL",
-    "http://localhost:8001"
-)
+from app.config import settings
 
 
 async def get_cog_info(object_key: str):
@@ -17,13 +9,11 @@ async def get_cog_info(object_key: str):
     mediante TiTiler.
     """
 
-    bucket = os.getenv("RUSTFS_BUCKET")
-
-    cog_path = f"/vsis3/{bucket}/{object_key}"
+    cog_path = f"/vsis3/{settings.rustfs_bucket}/{object_key}"
 
     async with httpx.AsyncClient(timeout=60) as client:
         response = await client.get(
-            f"{TITILER_URL}/cog/info",
+            f"{settings.titiler_url}/cog/info",
             params={"url": cog_path}
         )
 
@@ -37,13 +27,11 @@ async def get_cog_tilejson(object_key: str):
     Obtiene TileJSON para visualizar el COG en MapLibre.
     """
 
-    bucket = os.getenv("RUSTFS_BUCKET")
-
-    cog_path = f"/vsis3/{bucket}/{object_key}"
+    cog_path = f"/vsis3/{settings.rustfs_bucket}/{object_key}"
 
     async with httpx.AsyncClient(timeout=60) as client:
         response = await client.get(
-            f"{TITILER_URL}/cog/WebMercatorQuad/tilejson.json",
+            f"{settings.titiler_url}/cog/WebMercatorQuad/tilejson.json",
             params={"url": cog_path}
         )
 

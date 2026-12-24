@@ -110,124 +110,52 @@ async def chat_stream(
 
 
 @router.post("/chatbot/stream")
-async def chat_stream(
+async def chatbot_stream(
     body: ChatRequest,
     user: str = Depends(get_current_user),
     service: ChatService = Depends(get_chat_service),
 ) -> StreamingResponse:
-    """Respuesta en streaming (Server-Sent Events): `tool`, `delta`, `reset`, `done` y `error`."""
-    # La estación se valida antes de abrir el stream para responder 404 normal.
-    #if not await service.station_exists(station_code):
-    #    raise HTTPException(status.HTTP_404_NOT_FOUND, "Estación no encontrada")
+    """Chat general (sin estación fija) en streaming; mismos eventos que el chat por estación."""
+
     async def events() -> AsyncIterator[str]:
         try:
-
-            # CASO 1: Confirmación de sincronización.
-            if body.action_id:
-
+            if body.action_id:  # la app confirma la sincronización que pidió el asistente
                 if not body.sync_status:
-                    yield _sse(
-                        "error",
-                        {"message": "Falta el estado de sincronización."}
-                    )
+                    yield _sse("error", {"message": "Falta el estado de sincronización."})
                     return
-
-                if body.sync_status == "FAILED":
-                    yield _sse(
-                        "error",
-                        {
-                            "message": (
-                                "La sincronización de diagnósticos "
-                                "no pudo completarse."
-                            )
-                        }
-                    )
+                if body.sync_status in ("FAILED", "ERROR"):
+                    yield _sse("error", {"message": "La sincronización de diagnósticos no pudo completarse."})
                     return
-
-                print("user:", user)
-                stream = service.resume_after_sync(
-                    action_id=body.action_id,
-                    user_id=str(user),
-                    session_id=body.session_id,
-                    synced_records=body.synced_records
-                )
-
-            # CASO 2: Pregunta normal.
+                stream = service.resume_after_sync(body.action_id, user, body.session_id, body.synced_records)
             else:
+                stream = service.general_ask_stream(body.question, user, body.session_id)
 
-                if not body.question.strip():
-                    yield _sse(
-                        "error",
-                        {"message": "La pregunta no puede estar vacía."}
-                    )
-                    return
-                print("general_ask_stream user:", user)
-                stream = service.general_ask_stream(
-                    body.question,
-                    str(user),
-                    body.session_id
-                )
-
-            # Ambos casos utilizan exactamente el mismo formato SSE.
             async for event in stream:
                 if event.type == "done":
-                    print("========== SSE DEBUG ==========")
-
-                    print("ChatResult:")
-                    print(event.result)
-
-                    response = _to_response(event.result)
-
-                    print("ChatResponse:")
-                    print(response)
-
-                    payload = response.model_dump()
-
-                    print("SSE PAYLOAD:")
-                    print(payload)
-
-                    print("==============================")
-
-                    yield _sse("done", payload)
-
+                    yield _sse("done", _to_response(event.result).model_dump())
                 elif event.type == "tool":
                     yield _sse("tool", {"name": event.tool})
-
                 elif event.type == "reset":
                     yield _sse("reset", {})
-
-                elif event.type == "delta":
+                else:
                     yield _sse("delta", {"text": event.text})
-
         except ValueError as exc:
-            yield _sse("error", {"message": str(exc)})
-
+            logger.warning("Consulta del chat rechazada: %s", exc)
+            yield _sse("error", {"message": "La operación no es válida o ha expirado. Vuelve a hacer la pregunta."})
         except LLMBusyError:
-            yield _sse(
-                "error",
-                {"message": "Asistente ocupado, intenta en unos segundos"}
-            )
-
+            yield _sse("error", {"message": "Asistente ocupado, intenta en unos segundos"})
         except LLMError:
             logger.exception("Fallo del modelo (stream)")
             yield _sse("error", {"message": OUT_OF_SERVICE_MESSAGE})
-
         except Exception:
             logger.exception("Error en el flujo del chat")
-            yield _sse(
-                "error",
-                {"message": "No se pudo procesar la solicitud."}
-            )
+            yield _sse("error", {"message": "No se pudo procesar la solicitud."})
 
     return StreamingResponse(
         events(),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no"
-        },
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
 
 
 @router.get("/chat/{station_code}/commands", response_model=CommandsResponse)

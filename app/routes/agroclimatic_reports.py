@@ -22,6 +22,7 @@ from app.services.agroclimatic_prompt_builder_v2 import (
     AgroclimaticPromptBuilderV2
 )
 
+from app.services.auth import verify_token
 from app.services.ollama_client import OllamaClient
 
 from app.services.agroclimatic_reasoning import (
@@ -33,7 +34,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/agroclimatic-reports",
-    tags=["Agroclimatic Reports"]
+    tags=["Agroclimatic Reports"],
+    # Cada informe ocupa el modelo varios minutos: solo usuarios con sesión.
+    dependencies=[Depends(verify_token)],
 )
 
 
@@ -60,17 +63,11 @@ def build_agronomic_context(
         scientific_knowledge_service=scientific_service
     )
 
-    # 3. Fecha de referencia.
-    reference_time = datetime(
-        2026, 11, 6,
-        tzinfo=timezone.utc
-    )
-
-    # 4. Construir contexto.
+    # 3. Construir contexto.
     return agronomic_builder.build(
         diagnosis=diagnosis,
         evidence_limit=100,
-        reference_time=reference_time
+        reference_time=datetime.now(timezone.utc)
     )
 
 

@@ -253,11 +253,6 @@ TREE_COUNT = "TREE_COUNT"
 EXISTS = "EXISTS"
 TOP_TREE = "TOP_TREE"
 
-# Herramientas de diagnósticos móviles
-DIAGNOSIS_REPORTS = "count_diagnosis_reports"
-DIAGNOSIS_TREES = "count_affected_trees"
-DIAGNOSIS_EXISTS = "check_diagnosis_detected"
-
 # Detectar condiciones fitosanitarias
 _DIAGNOSIS_CONDITION = re.compile(
     r"\b("
@@ -361,13 +356,6 @@ def plan_diagnosis_calls(
 
     condition = detect_diagnosis_condition(text)
 
-    print("\n========== DIAGNOSTIC PLANNER ==========")
-    print("Pregunta normalizada:", text)
-    print("Condición:", condition)
-    print("TREE_COUNT:", bool(_DIAGNOSIS_TREE_COUNT.search(text)))
-    print("REPORT_COUNT:", bool(_DIAGNOSIS_REPORT_COUNT.search(text)))
-    print("TOP_TREE:", bool(_DIAGNOSIS_TOP_TREE.search(text)))
-    print("EXISTS:", bool(_DIAGNOSIS_EXISTENCE.search(text)))
 
     if condition is None:
         return []
@@ -436,7 +424,6 @@ def plan_tool_calls(
 
     # 2. Después comprobar si está fuera del alcance.
     if is_out_of_scope(question, context) or clarification_for(question, context):
-        print("Fuera del alcance")
         return []
 
     # 2. SEGUIMIENTOS DE DIAGNÓSTICOS FITOSANITARIOS

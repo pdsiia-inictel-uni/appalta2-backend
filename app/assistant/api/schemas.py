@@ -1,27 +1,9 @@
 import uuid
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, model_validator
 
 from app.assistant.config import get_settings
-
-
-class ChatRequest(BaseModel):
-    question: str = Field(min_length=1, examples=["¿Cuál fue la temperatura máxima de ayer?"])
-    # La app genera un id por conversación; si no lo envía, se crea uno nuevo.
-    session_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
-
-    @field_validator("question")
-    @classmethod
-    def _check_length(cls, v: str) -> str:
-        v = v.strip()
-        limit = get_settings().chat_max_question_chars
-        if not v:
-            raise ValueError("La pregunta no puede estar vacía")
-        if len(v) > limit:
-            raise ValueError(f"La pregunta no puede superar {limit} caracteres")
-        return v
-
 
 
 class ChatRequest(BaseModel):
@@ -29,12 +11,22 @@ class ChatRequest(BaseModel):
     # La app genera un id por conversación; si no lo envía, se crea uno nuevo.
     session_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
 
-     # Datos para confirmar una sincronización.
-    action_id: str | None = None
-    sync_status: Literal["SUCCESS", "PARTIAL", "FAILED"] | None = None
-    synced_records: int = 0
+    # Confirmación de una sincronización pedida por el asistente (sin pregunta).
+    action_id: str | None = Field(default=None, max_length=64)
+    sync_status: Literal["SUCCESS", "PARTIAL", "FAILED", "ERROR"] | None = None
+    synced_records: int = Field(default=0, ge=0, le=100_000)
 
-        
+    @model_validator(mode="after")
+    def _check_question(self):
+        self.question = self.question.strip()
+        limit = get_settings().chat_max_question_chars
+        if not self.question and not self.action_id:
+            raise ValueError("La pregunta no puede estar vacía")
+        if len(self.question) > limit:
+            raise ValueError(f"La pregunta no puede superar {limit} caracteres")
+        return self
+
+
 class ToolUsage(BaseModel):
     name: str
     arguments: dict[str, Any]

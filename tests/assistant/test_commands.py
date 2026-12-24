@@ -16,7 +16,7 @@ from app.assistant.chat.memory import InMemoryConversationStore
 from app.assistant.chat.service import ChatService
 from app.assistant.config import get_settings
 from app.assistant.llm.base import LLMChunk
-from tests.assistant.conftest import NOW, FakeRepository, ScriptedLLM
+from tests.assistant.conftest import NOW, ScriptedLLM
 
 pytestmark = pytest.mark.anyio
 TODAY = date(2026, 9, 25)

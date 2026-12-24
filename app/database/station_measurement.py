@@ -10,33 +10,6 @@ from app.schemas.station_measurement import StationMeasurementRequest
 class UnknownSensorError(ValueError):
     pass
 
-def get_sensor_map(
-    db: Session,
-    sensor_codes: list[str]
-) -> dict[str, int]:
-
-    rows = (
-
-        db.query(
-            Sensor.sensor_code,
-            Sensor.id
-        )
-
-        .filter(
-            Sensor.sensor_code.in_(sensor_codes)
-        )
-
-        .all()
-
-    )
-
-    return {
-
-        sensor_code: sensor_id
-
-        for sensor_code, sensor_id in rows
-
-    }
 
 def get_sensor_ids(db: Session, sensor_codes: list[str]) -> dict[str, int]:
     rows = db.query(Sensor.sensor_code, Sensor.id).filter(Sensor.sensor_code.in_(sensor_codes)).all()
@@ -49,67 +22,35 @@ def save_measurement(
     data: StationMeasurementRequest
 ) -> StationMeasurement:
 
+    codes = [sensor.sensor_code for sensor in data.measurements]
+    sensor_ids = get_sensor_ids(db, codes)
+    if unknown := sorted(set(codes) - set(sensor_ids)):
+        raise UnknownSensorError(f"Sensores no registrados: {', '.join(unknown)}")
+
     measurement = StationMeasurement(
-
         station_id=station.id,
-
         measurement_timestamp=data.timestamp,
-
         latitude=data.latitude,
-
         longitude=data.longitude,
-
-        battery_level=data.battery_level
-
+        battery_level=data.battery_level,
     )
-
     db.add(measurement)
-
-    # Ejecuta el INSERT para obtener measurement.id
-    # sin hacer commit.
-    db.flush()
-
-    sensor_codes = [
-
-        measurement.sensor_code
-
-        for measurement in data.measurements
-
-    ]
-
-    sensor_map = get_sensor_map(
-        db,
-        sensor_codes
-    )
+    db.flush()  # asigna measurement.id sin confirmar
 
     for sensor in data.measurements:
-
         db.add(
-
             SensorMeasurement(
-
                 measurement_id=measurement.id,
-
                 station_id=station.id,
-
-                sensor_id=sensor_map[
-                    sensor.sensor_code
-                ],
-
+                sensor_id=sensor_ids[sensor.sensor_code],
                 measurement_timestamp=data.timestamp,
-
-                sensor_value=sensor.value
-
+                sensor_value=sensor.value,
             )
-
         )
 
     station.last_timestamp = data.timestamp
-
     db.commit()
-
     db.refresh(measurement)
-
     return measurement
 
 

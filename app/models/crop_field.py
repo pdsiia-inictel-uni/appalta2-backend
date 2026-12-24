@@ -1,5 +1,4 @@
-from sqlalchemy import BigInteger, Column, DateTime, String, Text, func
-from sqlalchemy.orm import relationship
+from sqlalchemy import BigInteger, Column, DateTime, String, func
 
 from app.database.connection import Base
 

@@ -240,25 +240,3 @@ class ClimateRepository:
             dict(row)
             for row in result.mappings().all()
         ]
-
-
-def build_quality_observations(
-    zero_count: int,
-    max_gap_minutes: float | None,
-) -> list[str]:
-
-    observations = []
-
-    if zero_count > 0:
-        observations.append(
-            f"Se encontraron {zero_count} mediciones "
-            "con valor igual a cero. Requieren revisión."
-        )
-
-    if max_gap_minutes is not None:
-        observations.append(
-            f"La mayor brecha temporal fue de "
-            f"{max_gap_minutes / 60:.2f} horas."
-        )
-
-    return observations

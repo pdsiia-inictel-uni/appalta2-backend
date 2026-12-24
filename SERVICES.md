@@ -112,9 +112,9 @@ flowchart LR
 | **Contenedor** | `appalta2-backend` · usuario `appuser` (uid 10001) · sistema de archivos de solo lectura · sin capacidades Linux · máx. 1 GB de RAM |
 | **Proceso** | `uvicorn` con **1 worker** (ver [§7](#7-estado-en-memoria-y-escalamiento-redis)) |
 | **Puerto** | `127.0.0.1:${BACKEND_PORT:-8000}` → `:8000` |
-| **Arranque** | `docker-entrypoint.sh` aplica las migraciones pendientes (`MIGRATE_ON_START=true`) y luego inicia uvicorn |
+| **Arranque** | Inicia uvicorn. Las migraciones se aplican a mano (`python -m scripts.setup_db`) |
 | **Salud** | `GET /api/v1/` → `{"status":"running"}` (healthcheck de Docker cada 30 s) |
-| **Logs** | stdout → `docker compose logs backend` (rotan a 5 × 20 MB) |
+| **Logs** | stdout → `docker compose -f docker-compose-dev.yml --env-file .env.production logs backend` (rotan a 5 × 20 MB) |
 
 **Módulos internos**
 
@@ -124,7 +124,7 @@ flowchart LR
 | Autenticación | `app/services/auth.py` | bcrypt, JWT con tipo `access`/`refresh` e `iat` | No |
 | Límite de intentos | `app/services/rate_limit.py` | 5 logins fallidos / 15 min por correo; 3 correos / 15 min por dirección | **Memoria** |
 | Correo | `app/services/email.py` | Plantillas Jinja (`app/templates/email/`) + envío SMTP en segundo plano | No |
-| Firma de estaciones | `app/services/signature.py` | Verifica HMAC-SHA256 | No |
+| Firma de estaciones | `app/services/signature_hmac.py` | Verifica HMAC-SHA256 | No |
 | Tiempo real | `app/services/sse_manager.py` | Difunde mediciones a clientes SSE (cola de 100 eventos por cliente) | **Memoria** |
 | Datos | `app/database/` | Consultas SQLAlchemy (pool `appalta2-api`) | No |
 | Asistente IA | `app/assistant/` | Planner, herramientas de datos, cliente Ollama, historial del chat | **Memoria** (historial) |
@@ -153,7 +153,7 @@ hojas sigue funcionando porque corre en el teléfono.
 |---|---|---|---|---|
 | API | `appalta2-api` | `DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20 | Lectura y escritura | Usuarios, ingesta, consultas |
 | Asistente | `appalta2-assistant` | 3 + 2 | **Solo lectura**, `statement_timeout` 5 s | Consultas del chat |
-| Migraciones | `appalta2-migrations` | 1 (temporal) | DDL | `setup_db` al arrancar |
+| Migraciones | `appalta2-migrations` | 1 (temporal) | DDL | `setup_db`, ejecutado a mano |
 
 Máximo simultáneo: **~36 conexiones**. Verificar que `max_connections` del servidor lo permita
 junto con las demás aplicaciones.
@@ -205,6 +205,14 @@ Ollama está sano. La primera vez descarga ~7 GB desde el registro de Ollama; de
 instante porque el modelo ya está en el volumen. Termina con estado `Exited (0)`: es lo esperado.
 
 ---
+
+### 3.4.1 Mapas: RustFS y TiTiler
+
+`docker-compose-maps.yml`. RustFS (S3, puerto 9000; consola 9001 solo local) guarda
+`mosaics/{storage_id}/raster/mosaic_rgb_cog.tif` y `mosaics/{storage_id}/vectors/trees_ndvi.geojson`; TiTiler (8001)
+sirve los tiles del mosaico. El cliente sube los archivos con URL prefirmadas de 10 minutos.
+
+**Si falla**: los mapas responden 502 o 500; el resto de la API sigue funcionando.
 
 ### 3.5 Proxy HTTPS
 
@@ -426,12 +434,12 @@ contexto corto al modelo).
 | Servicio caído | Qué deja de funcionar | Qué ve el usuario | Cómo se detecta | Acción |
 |---|---|---|---|---|
 | **Proxy HTTPS** | Todo el acceso externo | App: "sin conexión"; login local sigue | `curl` a la URL pública | Avisar a TI |
-| **backend** | API, ingesta, chat | App: error de servidor; estaciones sin entregar | Healthcheck `unhealthy`, `docker compose ps` | `docker compose logs backend`; se reinicia solo |
+| **backend** | API, ingesta, chat | App: error de servidor; estaciones sin entregar | Healthcheck `unhealthy`, `docker compose -f docker-compose-dev.yml --env-file .env.production ps` | `docker compose -f docker-compose-dev.yml --env-file .env.production logs backend`; se reinicia solo |
 | **PostgreSQL** | Login, estaciones, historial, ingesta, chat | Errores 500 | `assistant/health` → `database: false` | Revisar el servicio de BD |
-| **Ollama** | Solo el chat | "El asistente no está disponible / ocupado" | `assistant/health` → `model: false` | `docker compose restart ollama` |
+| **Ollama** | Solo el chat | "El asistente no está disponible / ocupado" | `assistant/health` → `model: false` | `docker compose -f docker-compose-dev.yml --env-file .env.production restart ollama` |
 | **Gmail SMTP** | Correos de verificación y recuperación | No llega el correo | Errores de envío en logs del backend | Revisar credenciales y salida al 587 |
 | **Esri** | Fondo del mapa | Mapa sin imagen satelital | Visual | Ninguna (tercero) |
-| **Docker Hub / ollama.com** | Construir o actualizar | — | Falla `docker compose build` / `ollama-pull` | Reintentar más tarde |
+| **Docker Hub / ollama.com** | Construir o actualizar | — | Falla `docker compose -f docker-compose-dev.yml --env-file .env.production build` / `ollama-pull` | Reintentar más tarde |
 | **Sin internet en el teléfono** | Todo lo que usa la API | Login local, diagnóstico e historial siguen | — | — |
 
 ---
@@ -440,7 +448,7 @@ contexto corto al modelo).
 
 ```bash
 # Estado de los contenedores y sus healthchecks
-docker compose --env-file .env.production ps
+docker compose -f docker-compose-dev.yml --env-file .env.production ps
 
 # API viva
 curl -s https://proyectos-didt.inictel-uni.edu.pe/api/palta/v1/
@@ -451,7 +459,7 @@ curl -s https://proyectos-didt.inictel-uni.edu.pe/api/palta/v1/assistant/health
 # {"status":"ok","database":true,"model":true}
 
 # Logs (rotan solos)
-docker compose --env-file .env.production logs -f --tail 200 backend
+docker compose -f docker-compose-dev.yml --env-file .env.production logs -f --tail 200 backend
 
 # Uso de CPU y memoria
 docker stats appalta2-backend appalta2-ollama
@@ -466,7 +474,7 @@ GROUP BY 1, 2;
 ```
 
 Calidad del asistente (mensual o tras cambiar modelo o versión de Ollama):
-`docker compose exec backend python -m scripts.assistant.run_eval` (objetivo ≥ 95 %).
+`docker compose -f docker-compose-dev.yml --env-file .env.production exec backend python -m scripts.assistant.run_eval` (objetivo ≥ 95 %).
 
 ---
 

@@ -24,6 +24,8 @@ Desarrollado por el **equipo de [INICTEL-UNI](https://github.com/pdsiia-inictel-
   recuperación de contraseña y protección contra fuerza bruta.
 - 📡 **Estaciones IoT**: recepción de mediciones firmadas (HMAC-SHA256) de 6 sensores y batería,
   historial por sensor y transmisión en tiempo real (SSE).
+- 🍃 **Diagnósticos y parcelas**: sincronización de árboles y diagnósticos de la app, parcelas y vuelos.
+- 🗺️ **Mapas**: mosaicos y NDVI por árbol (RustFS + TiTiler).
 - 🤖 **Asistente IA**: chat por estación que responde con los datos reales de la estación y
   alertas para la palta Hass (modelo local con Ollama, sin servicios de pago).
 
@@ -50,11 +52,15 @@ http://localhost:8000/docs.
 
 ```bash
 cp .env.example .env.production     # completar los valores [PROD]
-docker compose --env-file .env.production up -d --build   # API + Ollama; migra la BD al arrancar
+docker compose -f docker-compose-dev.yml --env-file .env.production up -d --build   # API + Ollama
 ```
 
 Guía completa, diagramas y checklist: **[DEPLOY.md](DEPLOY.md)** ·
 Servicios internos y externos: **[SERVICES.md](SERVICES.md)**.
+
+> **Base de datos**: requiere **PostGIS** (`stations.location`, `geography.*`). `run.ps1` aplica las migraciones
+> pendientes de `sql/`; usa `.\run.ps1 -SkipDb` para no tocar la base. Los scripts que borran tablas o esquemas
+> (p. ej. `011`) no se aplican en una base existente sin `--allow-destructive`.
 
 ## ⚙️ Configuración
 
@@ -85,7 +91,9 @@ sql/                 # migraciones (se aplican con scripts/setup_db.py)
 scripts/             # setup_db (migraciones), check_env, evaluación del asistente
 tests/               # pytest (sin BD ni modelo)
 Dockerfile           # imagen de producción (dos etapas, usuario sin privilegios)
-docker-compose.yml   # producción: backend + Ollama
+docker-compose-dev.yml   # producción: backend + Ollama
+docker-compose-maps.yml  # mapas: RustFS + TiTiler
+docker-compose-db.yml / docker-compose-ollama.yml   # PostGIS y Ollama para desarrollo
 ```
 
 ## 🧪 Tests

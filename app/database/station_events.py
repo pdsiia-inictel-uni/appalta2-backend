@@ -16,7 +16,6 @@ def save_events(
     data: StationMeasurementRequest
 ):
 
-    print("data.events:", data.events)
     if not data.events:
         return
 

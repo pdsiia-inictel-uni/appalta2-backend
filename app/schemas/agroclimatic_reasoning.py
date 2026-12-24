@@ -5,42 +5,6 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-class DiagnosisSummary(BaseModel):
-    scientific_name: str
-    common_name: str | None = None
-    confidence: float | None = None
-    affected_leaf_side: str | None = None
-
-
-class ClimateObservation(BaseModel):
-    period_days: int
-    variable: str
-    mean: float | None = None
-    minimum: float | None = None
-    maximum: float | None = None
-    unit: str
-    interpretation: str
-
-
-class ScientificFinding(BaseModel):
-    evidence_code: str
-    finding: str
-    relevance_to_current_conditions: str
-    validation_status: str
-
-
-class AgroclimaticAssessment(BaseModel):
-    assessment: str
-    evidence_strength: Literal[
-        "strong",
-        "moderate",
-        "limited",
-        "insufficient"
-    ]
-    causal_relationship_established: bool = False
-    justification: str
-
-
 class ReportBaseModel(BaseModel):
     model_config = {
         "extra": "forbid",

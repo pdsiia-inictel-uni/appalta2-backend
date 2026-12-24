@@ -9,7 +9,8 @@ import argparse, json, os, sys
 from pathlib import Path
 from typing import Any
 
-DATABASE_URL="postgresql://postgres:admin@localhost:5432/develop_appalta2"
+# postgresql://usuario:clave@host:5432/base
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
 
 VALIDATION_STATUS = "EXTRACTED_PENDING_AGRONOMIC_VALIDATION"
 STUDY_TYPE_BY_DOCUMENT = {

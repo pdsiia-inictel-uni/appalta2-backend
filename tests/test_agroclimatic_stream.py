@@ -1,3 +1,6 @@
+import os
+
+import pytest
 
 from app.database.connection import get_db
 from app.services.ollama_client import OllamaClient
@@ -30,6 +33,7 @@ from app.schemas.agronomic_context import (
 )
 
 
+@pytest.mark.skipif(os.getenv("RUN_INTEGRATION") != "1", reason="requiere PostgreSQL y Ollama (RUN_INTEGRATION=1)")
 def test_agroclimatic_stream():
 
     db_generator = get_db()

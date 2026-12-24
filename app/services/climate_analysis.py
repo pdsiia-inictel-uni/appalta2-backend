@@ -92,6 +92,7 @@ class ClimateAnalysisService:
                     ),
 
                     sample_count=row["sample_count"],
+                    valid_sample_count=row["valid_sample_count"],
                     expected_count=row["expected_count"],
                     coverage_percentage=float(
                         row["coverage_percentage"]

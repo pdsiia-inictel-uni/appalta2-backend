@@ -1,9 +1,9 @@
 # Producción: API + modelo de IA. La base de datos es la PostgreSQL existente del servidor
 # (DATABASE_URL en .env.production). Servicios y puertos: SERVICES.md · Despliegue: DEPLOY.md
 #
-#   docker compose --env-file .env.production up -d --build     # levantar / actualizar
-#   docker compose --env-file .env.production ps                # estado y healthchecks
-#   docker compose --env-file .env.production logs -f backend   # logs
+#   docker compose -f docker-compose-dev.yml --env-file .env.production up -d --build     # levantar / actualizar
+#   docker compose -f docker-compose-dev.yml --env-file .env.production ps                # estado y healthchecks
+#   docker compose -f docker-compose-dev.yml --env-file .env.production logs -f backend   # logs
 #
 # --env-file: las variables ${...} de este archivo (BACKEND_PORT, LLM_MODEL, …) salen de .env.production.
 
@@ -22,8 +22,6 @@ services:
     environment:
       # El modelo corre en el contenedor "ollama" (red interna de compose)
       LLM_BASE_URL: http://ollama:11434
-      # Aplica las migraciones pendientes de sql/ al arrancar (false = solo con setup_db manual)
-      MIGRATE_ON_START: ${MIGRATE_ON_START:-true}
     ports:
       # Solo en 127.0.0.1: el tráfico público entra por el proxy HTTPS del mismo servidor
       - "${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"

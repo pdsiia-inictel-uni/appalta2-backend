@@ -26,9 +26,6 @@ from app.services.agroclimatic_reasoning import (
     AgroclimaticReasoningService
 )
 
-from app.schemas.agroclimatic_reasoning import (
-    AgroclimaticReasoningResponse
-)
 
 from app.database.connection import get_db
 

@@ -1,7 +1,7 @@
 import calendar
 from datetime import date, datetime, time as dt_time, timedelta, timezone
 from zoneinfo import ZoneInfo
-from sqlalchemy import create_engine, func, distinct
+from sqlalchemy import func, distinct
 from sqlalchemy.orm import sessionmaker
 
 from app.models.crop_field import CropField
@@ -99,12 +99,6 @@ class SqlDiagnosisRepository:
         fecha_fin=None
     ):
 
-        print("========== DIAGNOSIS DEBUG ==========")
-        print("Condition:", condition)
-        print("Condition IDs:", self.CONDITIONS.get(condition.upper()))
-        print("Fecha inicio:", fecha_inicio)
-        print("Fecha fin:", fecha_fin)
-        print("====================================")
 
         condition_ids = self.CONDITIONS.get(condition.upper())
 
@@ -158,6 +152,65 @@ class SqlDiagnosisRepository:
 
         return query
 
+    @staticmethod
+    def _daily_summary(base) -> list[dict]:
+        """Reportes y árboles por fecha, con el detalle de cada parcela."""
+        daily_results = (
+            base.with_entities(
+                func.date(
+                    Diagnosis.created_date
+                ).label("fecha"),
+
+                CropField.id.label("crop_field_id"),
+                CropField.name.label("nombre_parcela"),
+
+                func.count(
+                    distinct(Diagnosis.id)
+                ).label("total_reportes"),
+
+                func.count(
+                    distinct(Tree.id)
+                ).label("total_arboles")
+            )
+            .group_by(
+                func.date(Diagnosis.created_date),
+                CropField.id,
+                CropField.name
+            )
+            .order_by(
+                func.date(Diagnosis.created_date),
+                CropField.name
+            )
+            .all()
+        )
+
+        resumen_diario_map = {}
+
+        for row in daily_results:
+
+            fecha = row.fecha.isoformat()
+
+            if fecha not in resumen_diario_map:
+                resumen_diario_map[fecha] = {
+                    "fecha": fecha,
+                    "total_reportes": 0,
+                    "total_arboles": 0,
+                    "parcelas": []
+                }
+
+            resumen = resumen_diario_map[fecha]
+
+            resumen["total_reportes"] += row.total_reportes
+            resumen["total_arboles"] += row.total_arboles
+
+            resumen["parcelas"].append({
+                "nombre_parcela": row.nombre_parcela,
+                "total_reportes": row.total_reportes,
+                "total_arboles": row.total_arboles
+            })
+
+        return list(resumen_diario_map.values())
+
     # --------------------------------------------------
     # MÉTRICA 1: CANTIDAD DE REPORTES
     # --------------------------------------------------
@@ -177,7 +230,6 @@ class SqlDiagnosisRepository:
                 fecha_inicio,
                 fecha_fin
             )
-            print("Total resultados base:", base.count())
             # 1. Resumen general por parcela
             results = (
                 base.with_entities(
@@ -287,64 +339,7 @@ class SqlDiagnosisRepository:
             ] if max_reports > 0 else []
 
             # 4. Resumen diario por fecha y parcela
-            daily_results = (
-                base.with_entities(
-                    func.date(
-                        Diagnosis.created_date
-                    ).label("fecha"),
-
-                    CropField.id.label("crop_field_id"),
-                    CropField.name.label("nombre_parcela"),
-
-                    func.count(
-                        distinct(Diagnosis.id)
-                    ).label("total_reportes"),
-
-                    func.count(
-                        distinct(Tree.id)
-                    ).label("total_arboles")
-                )
-                .group_by(
-                    func.date(Diagnosis.created_date),
-                    CropField.id,
-                    CropField.name
-                )
-                .order_by(
-                    func.date(Diagnosis.created_date),
-                    CropField.name
-                )
-                .all()
-            )
-
-            resumen_diario_map = {}
-
-            for row in daily_results:
-
-                fecha = row.fecha.isoformat()
-
-                if fecha not in resumen_diario_map:
-                    resumen_diario_map[fecha] = {
-                        "fecha": fecha,
-                        "total_reportes": 0,
-                        "total_arboles": 0,
-                        "parcelas": []
-                    }
-
-                resumen = resumen_diario_map[fecha]
-
-                resumen["total_reportes"] += row.total_reportes
-                resumen["total_arboles"] += row.total_arboles
-
-                resumen["parcelas"].append({
-                    "nombre_parcela": row.nombre_parcela,
-                    "total_reportes": row.total_reportes,
-                    "total_arboles": row.total_arboles
-                })
-
-            resumen_diario = list(resumen_diario_map.values())
-            print("------------------")
-            print("resumen_diario:", resumen_diario)
-            print("------------------")
+            resumen_diario = self._daily_summary(base)
             # 5. Resultado final
             return {
                 "metric": "REPORT_COUNT",
@@ -422,61 +417,7 @@ class SqlDiagnosisRepository:
                 })
 
             # 2. Resumen diario por fecha y parcela
-            daily_results = (
-                base.with_entities(
-                    func.date(
-                        Diagnosis.created_date
-                    ).label("fecha"),
-
-                    CropField.id.label("crop_field_id"),
-                    CropField.name.label("nombre_parcela"),
-
-                    func.count(
-                        distinct(Diagnosis.id)
-                    ).label("total_reportes"),
-
-                    func.count(
-                        distinct(Tree.id)
-                    ).label("total_arboles")
-                )
-                .group_by(
-                    func.date(Diagnosis.created_date),
-                    CropField.id,
-                    CropField.name
-                )
-                .order_by(
-                    func.date(Diagnosis.created_date),
-                    CropField.name
-                )
-                .all()
-            )
-
-            resumen_diario_map = {}
-
-            for row in daily_results:
-
-                fecha = row.fecha.isoformat()
-
-                if fecha not in resumen_diario_map:
-                    resumen_diario_map[fecha] = {
-                        "fecha": fecha,
-                        "total_reportes": 0,
-                        "total_arboles": 0,
-                        "parcelas": []
-                    }
-
-                resumen = resumen_diario_map[fecha]
-
-                resumen["total_reportes"] += row.total_reportes
-                resumen["total_arboles"] += row.total_arboles
-
-                resumen["parcelas"].append({
-                    "nombre_parcela": row.nombre_parcela,
-                    "total_reportes": row.total_reportes,
-                    "total_arboles": row.total_arboles
-                })
-
-            resumen_diario = list(resumen_diario_map.values())
+            resumen_diario = self._daily_summary(base)
 
             return {
                 "metric": "TREE_COUNT",
@@ -571,61 +512,7 @@ class SqlDiagnosisRepository:
             ]
 
             # 4. Resumen diario por fecha y parcela
-            daily_results = (
-                base.with_entities(
-                    func.date(
-                        Diagnosis.created_date
-                    ).label("fecha"),
-
-                    CropField.id.label("crop_field_id"),
-                    CropField.name.label("nombre_parcela"),
-
-                    func.count(
-                        distinct(Diagnosis.id)
-                    ).label("total_reportes"),
-
-                    func.count(
-                        distinct(Tree.id)
-                    ).label("total_arboles")
-                )
-                .group_by(
-                    func.date(Diagnosis.created_date),
-                    CropField.id,
-                    CropField.name
-                )
-                .order_by(
-                    func.date(Diagnosis.created_date),
-                    CropField.name
-                )
-                .all()
-            )
-
-            resumen_diario_map = {}
-
-            for row in daily_results:
-
-                fecha = row.fecha.isoformat()
-
-                if fecha not in resumen_diario_map:
-                    resumen_diario_map[fecha] = {
-                        "fecha": fecha,
-                        "total_reportes": 0,
-                        "total_arboles": 0,
-                        "parcelas": []
-                    }
-
-                resumen = resumen_diario_map[fecha]
-
-                resumen["total_reportes"] += row.total_reportes
-                resumen["total_arboles"] += row.total_arboles
-
-                resumen["parcelas"].append({
-                    "nombre_parcela": row.nombre_parcela,
-                    "total_reportes": row.total_reportes,
-                    "total_arboles": row.total_arboles
-                })
-
-            resumen_diario = list(resumen_diario_map.values())
+            resumen_diario = self._daily_summary(base)
 
             # 5. Resultado final
             return {
@@ -748,111 +635,3 @@ class SqlDiagnosisRepository:
             fecha_inicio=fecha_inicio,
             fecha_fin=fecha_fin
         )
-
-
-    def count_diagnosis_reports(
-    self,
-    condition: str,
-    fecha_inicio: str | None = None,
-    fecha_fin: str | None = None
-    ) -> dict:
-
-        conditions_ids = self.CONDITIONS.get(condition.upper())
-
-        if not conditions_ids:
-            raise ValueError(f"Condición no reconocida: {condition}")
-
-        # Convertir fechas YYYY-MM-DD a datetime con zona horaria UTC.
-        start_datetime = None
-        end_datetime = None
-
-        if fecha_inicio:
-            start_date = date.fromisoformat(fecha_inicio)
-            start_datetime = datetime.combine(
-                start_date,
-                dt_time.min,
-                tzinfo=timezone.utc
-            )
-
-        if fecha_fin:
-            end_date = date.fromisoformat(fecha_fin)
-            end_datetime = datetime.combine(
-                end_date + timedelta(days=1),
-                dt_time.min,
-                tzinfo=timezone.utc
-            )
-
-        with self._session_factory() as db:
-
-            query = (
-                db.query(
-                    CropField.id.label("crop_field_id"),
-                    CropField.name.label("nombre_parcela"),
-                    func.date(Diagnosis.created_date).label("fecha"),
-                    func.count(
-                        distinct(Tree.id)
-                    ).label("arboles_con_condicion"),
-                    func.count(
-                        DetectedLeafCondition.id
-                    ).label("total_hojas_con_condicion")
-                )
-                .join(Tree, Tree.id == Diagnosis.id_tree)
-                .join(CropField, CropField.id == Tree.crop_field_id)
-                .join(
-                    DetectedLeafCondition,
-                    DetectedLeafCondition.id_diagnosis == Diagnosis.id
-                )
-                .join(
-                    LeafCondition,
-                    LeafCondition.id == DetectedLeafCondition.id_condition
-                )
-                .filter(LeafCondition.id_class_model.in_(conditions_ids))
-            )
-
-            if start_datetime:
-                query = query.filter(
-                    Diagnosis.created_date >= start_datetime
-                )
-
-            if end_datetime:
-                query = query.filter(
-                    Diagnosis.created_date < end_datetime
-                )
-
-            results = (
-                query
-                .group_by(
-                    CropField.id,
-                    CropField.name,
-                    func.date(Diagnosis.created_date)
-                )
-                .order_by(
-                    CropField.name,
-                    func.date(Diagnosis.created_date)
-                )
-                .all()
-            )
-
-            parcelas = {}
-
-            for row in results:
-
-                if row.crop_field_id not in parcelas:
-                    parcelas[row.crop_field_id] = {
-                        "nombre_parcela": row.nombre_parcela,
-                        "reportes": []
-                    }
-
-                parcelas[row.crop_field_id]["reportes"].append({
-                    "condicion": condition.upper(),
-                    "arboles_con_hojas_con_condicion": row.arboles_con_condicion,
-                    "total_hojas_con_condicion_detectada": row.total_hojas_con_condicion,
-                    "fecha": row.fecha.isoformat()
-                })
-            print("parcelas:", parcelas)
-            print()
-            return {
-                "parcelas": list(parcelas.values()),
-                "fecha_inicio": fecha_inicio,
-                "fecha_fin": fecha_fin
-            }

@@ -1,8 +1,6 @@
-# app/schemas/field_mapping_upload.py
-
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class UploadFileRequest(BaseModel):
@@ -13,7 +11,7 @@ class UploadFileRequest(BaseModel):
 
 
 class UploadUrlsRequest(BaseModel):
-    files: list[UploadFileRequest]
+    files: list[UploadFileRequest] = Field(min_length=1, max_length=10)
 
 
 class UploadUrlResponse(BaseModel):

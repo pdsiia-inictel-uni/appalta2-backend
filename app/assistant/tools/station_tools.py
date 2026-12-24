@@ -12,7 +12,6 @@ from typing import Any, Callable, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
-from sqlalchemy import distinct, func
 
 from app.assistant.data.repository import MeasurementRepository, SensorStats, Station
 from app.assistant.domain.avocado import (
@@ -31,11 +30,6 @@ from app.assistant.domain.dates import (
 )
 from app.assistant.domain.periods import Period, PeriodError, TimeRange, resolve_period
 from app.assistant.domain.sensors import SENSOR_KEYS, SENSORS, Sensor
-from app.models.crop_field import CropField
-from app.models.detected_condition import DetectedLeafCondition
-from app.models.diagnosis import Diagnosis
-from app.models.leaf_condition import LeafCondition
-from app.models.tree import Tree
 
 logger = logging.getLogger(__name__)
 
@@ -218,16 +212,6 @@ def build_tool_definitions(year: int) -> list[dict[str, Any]]:
 
 TOOL_DEFINITIONS = build_tool_definitions(datetime.now().year)
 
-
-
-
-
-DIAGNOSIS_REPORTS = "count_diagnosis_reports"
-DIAGNOSIS_TREES = "count_affected_trees"
-DIAGNOSIS_EXISTS = "check_diagnosis_detected"
-
-TOOL_REQUIREMENTS_SYNC = [DIAGNOSIS_REPORTS, DIAGNOSIS_TREES, DIAGNOSIS_EXISTS]
-
 # Una sola herramienta de diagnósticos
 DIAGNOSIS_ANALYTICS = "query_diagnosis_analytics"
 
@@ -306,134 +290,11 @@ class MobileDiagnosisToolbox:
                 fecha_fin=arguments.get("fecha_fin")
             )
 
-        except Exception as e:
-            return {
-                "error": str(e)
-            }
-        
-# class MobileDiagnosisToolbox:
-    
-#     CONDITIONS = {
-#         "ARANITA_ROJA": "arañita roja",
-#         "MOSCA_BLANCA": "mosca blanca",
-#         "SALUDABLE": "hojas saludables"
-#     }
-#     def __init__(self, diagnosis_repo):
-#         self._repo = diagnosis_repo
-#     @property
-#     def definitions(self):
-#         return [
-#             {
-#                 "type": "function",
-#                 "function": {
-#                     "name": "count_diagnosis_reports",
-#                     "description": (
-#                         "Consulta la cantidad de árboles y hojas con una "
-#                         "condición determinada, agrupados por parcela y día. "
-#                         "Úsala para preguntas como: ¿Cuántos reportes de "
-#                         "arañita roja hay este mes?, ¿Cuántos árboles han "
-#                         "presentado mosca blanca? o ¿En qué parcelas se "
-#                         "ha detectado mosca blanca?"
-#                     ),
-#                     "parameters": {
-#                         "type": "object",
-#                         "properties": {
-#                             "condition": {
-#                                 "type": "string",
-#                                 "enum": [
-#                                     "SALUDABLE",
-#                                     "ARANITA_ROJA",
-#                                     "MOSCA_BLANCA"
-#                                 ],
-#                                 "description": "Condición que se desea consultar."
-#                             },
-#                             "fecha_inicio": {
-#                                 "type": "string",
-#                                 "description": (
-#                                     "Fecha inicial del periodo en formato YYYY-MM-DD."
-#                                 )
-#                             },
-#                             "fecha_fin": {
-#                                 "type": "string",
-#                                 "description": (
-#                                     "Fecha final del periodo en formato YYYY-MM-DD."
-#                                 )
-#                             }
-#                         },
-#                         "required": [
-#                             "condition",
-#                             "fecha_inicio",
-#                             "fecha_fin"
-#                         ]
-#                     }
-#                 }
-#             }
-#         ]
-
-
-
-#     def execute(self, name: str, arguments: dict) -> dict:
-
-#         handlers = {
-#             DIAGNOSIS_REPORTS: self.count_diagnosis_reports,
-#             DIAGNOSIS_TREES: self.count_affected_trees,
-#             DIAGNOSIS_EXISTS: self.check_diagnosis_detected
-#         }
-
-#         handler = handlers.get(name)
-
-#         if handler is None:
-#             return {"error": f"Herramienta desconocida: {name}"}
-#         print("Ejecutando.....", name, arguments)
-#         try:
-#             return handler(**(arguments or {}))
-#         except Exception:
-#             logger.exception("Error ejecutando herramienta %s", name)
-#             return {"error": "No se pudo consultar los diagnósticos."}
-
-#     def _condition_label(self, condition: str) -> str:
-#         return self.CONDITIONS.get(condition, condition)
-
-#     def _period_label(
-#         self,
-#         periodo: str | None,
-#         fecha_inicio: str | None,
-#         fecha_fin: str | None
-#     ) -> str:
-
-#         labels = {
-#             "hoy": "de hoy",
-#             "ayer": "de ayer",
-#             "este_mes": "de este mes",
-#             "mes_anterior": "del mes anterior",
-#             "ultimos_7_dias": "de los últimos 7 días",
-#             "ultimos_15_dias": "de los últimos 15 días",
-#             "ultimos_30_dias": "de los últimos 30 días"
-#         }
-
-#         if periodo:
-#             return labels.get(periodo, f"del periodo {periodo}")
-
-#         if fecha_inicio and fecha_fin:
-#             return f"del {fecha_inicio} al {fecha_fin}"
-
-#         return "de todo el historial disponible"
-
-#     def count_diagnosis_reports(
-#         self,
-#         periodo: str,
-#         condition: str,
-#         fecha_inicio: str,
-#         fecha_fin: str
-#     ) -> dict:
-
-#         return self._repo.count_diagnosis_reports(
-#             condition=condition,
-#             fecha_inicio=fecha_inicio,
-#             fecha_fin=fecha_fin
-#         )
-
-
+        except (KeyError, ValueError) as exc:
+            return {"error": f"Parámetros inválidos: {exc}"}
+        except Exception:
+            logger.exception("Error consultando diagnósticos")
+            return {"error": "No se pudieron consultar los diagnósticos."}
 
 
 def calls_require_mobile_sync(calls) -> bool:

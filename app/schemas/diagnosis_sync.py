@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Optional, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field
 
 class ImageMetadataSyncItem(BaseModel):
     image_client_uuid: UUID
@@ -50,7 +50,7 @@ class DiagnosisDataSyncItemResult(BaseModel):
     diagnosis_client_uuid: UUID
     image_client_uuid: UUID
 
-    sync_status: Literal["DATA_SYNCED", "ERROR"]
+    sync_status: Literal["DATA_SYNCED", "SYNCED", "ERROR"]
     image_status: Literal["PENDING", "UPLOADED", "UNKNOWN"] = "UNKNOWN"
 
     id_diagnosis: int | None = None
@@ -78,7 +78,7 @@ class OptimizedImageUploadResponse(BaseModel):
 class DiagnosisSyncStatusResponse(BaseModel):
     diagnosis_client_uuid: UUID
     image_client_uuid: UUID
-    sync_status: Literal["DATA_SYNCED", "ERROR"]
+    sync_status: Literal["DATA_SYNCED", "SYNCED", "ERROR"]
     metadata_status: Literal["REGISTERED"]
     optimized_image_status: Literal["PENDING", "UPLOADED"]
     original_image_status: Literal["NOT_UPLOADED", "PENDING", "UPLOADED"]

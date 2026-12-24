@@ -1,10 +1,10 @@
 from datetime import datetime, timedelta, timezone
-from typing import Optional
 
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer, OAuth2PasswordBearer
+from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -79,63 +79,29 @@ def decode_subject(token: str, expected_type: str = ACCESS) -> str | None:
     payload = decode_token(token, expected_type)
     return payload["sub"] if payload else None
 
-def verify_token(token: str = Depends(oauth2_scheme)):
-    payload = decode_token(token, expected_type="access")
 
-    if payload is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="No se pudo validar token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    email = payload.get("sub")
-
-    if not email:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token inválido: falta el subject",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return email
-        
-_bearer = HTTPBearer(auto_error=False)
-
-def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db)
-) -> User:
-
-    credentials_exception = HTTPException(
+def _unauthorized() -> HTTPException:
+    return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="No se pudieron validar las credenciales",
-        headers={"WWW-Authenticate": "Bearer"}
+        headers={"WWW-Authenticate": "Bearer"},
     )
 
-    try:
-        payload = jwt.decode(
-            token,
-            SECRET_KEY,
-            algorithms=[ALGORITHM]
-        )
 
-        email = payload.get("sub")
-        token_type = payload.get("type")
+def verify_token(token: str = Depends(oauth2_scheme)) -> str:
+    """Email del access token; 401 si no es válido."""
+    email = decode_subject(token)
+    if email is None:
+        raise _unauthorized()
+    return email
 
-        if email is None or token_type != "access":
-            raise credentials_exception
 
-    except JWTError:
-        raise credentials_exception
-
-    user = (
-        db.query(User)
-        .filter(User.email == email)
-        .first()
-    )
-
-    if user is None:
-        raise credentials_exception
-
+def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+    """Usuario del access token; 401 si no existe o si cambió su contraseña después de emitirlo."""
+    payload = decode_token(token, ACCESS)
+    if payload is None:
+        raise _unauthorized()
+    user = db.query(User).filter(func.lower(User.email) == payload["sub"].strip().lower()).first()
+    if user is None or issued_before(payload, user.password_changed_at):
+        raise _unauthorized()
     return user
-

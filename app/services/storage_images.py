@@ -1,6 +1,5 @@
 import hashlib
 
-from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
@@ -56,7 +55,6 @@ class StorageService:
         info = self.inspect_image(content)
         filename = f"{image_uuid}{info['extension']}"
         destination = self.optimized_path / filename
-        print("destination:", destination)
         storage_key = f"optimized/{filename}"
 
         # Escritura temporal y reemplazo atómico dentro del mismo volumen.
@@ -86,7 +84,6 @@ class StorageService:
 
     def _resolve(self, storage_key: str) -> Path:
         candidate = (self.base_path / storage_key).resolve()
-        print("candidate:", candidate)
         if candidate != self.base_path and self.base_path not in candidate.parents:
             raise ValueError("Ruta de almacenamiento inválida.")
         return candidate

@@ -1,9 +1,7 @@
 import time
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
 
-from app.database.sensor_measurement import get_measurement_sensors
 from app.models.station import Station
 from app.models.station_measurement import StationMeasurement
 from app.models.sensor_measurement import SensorMeasurement
@@ -22,16 +20,6 @@ def get_station_by_station_code(
         )
         .first()
     )
-
-def update_last_timestamp(
-    db,
-    station,
-    timestamp
-):
-
-    station.last_timestamp = timestamp
-
-    db.commit()
 
 def get_latest_station_measurements(db):
     latest_measurements = (
@@ -204,5 +192,3 @@ def get_all_stations(db):
         results,
         sensor_map
     )
-
-

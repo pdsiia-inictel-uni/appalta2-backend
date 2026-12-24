@@ -7,7 +7,7 @@ Uso:
   python -m scripts.check_env                       # revisa .env
   python -m scripts.check_env .env.production       # revisa el de producción
   python -m scripts.check_env .env --connect        # además prueba BD y SMTP
-  docker compose --env-file .env.production run --rm backend python -m scripts.check_env -   # en el contenedor
+  docker compose -f docker-compose-dev.yml --env-file .env.production run --rm backend python -m scripts.check_env -   # en el contenedor
 
 Código de salida 0 = listo; 1 = hay errores que impiden arrancar.
 """

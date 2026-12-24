@@ -5,13 +5,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     String,
-    Text,
     func,
     Float,
     Integer
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import relationship
 
 from app.database.connection import Base
 

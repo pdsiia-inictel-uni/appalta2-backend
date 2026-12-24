@@ -1,6 +1,5 @@
 
 import json
-from pathlib import Path
 
 from app.services.agroclimatic_response_enricher import (
     AgroclimaticResponseEnricher,
@@ -45,14 +44,6 @@ class AgroclimaticReasoningService:
         output_schema = (
             AgroclimaticReasoningResponse.model_json_schema()
         )
-
-        output_dir = Path("outputs")
-        output_dir.mkdir(exist_ok=True)
-
-        prompt_file = output_dir / "prompt_preview_final.txt"
-
-        with prompt_file.open("w", encoding="utf-8") as file:
-            file.write(prompt)
 
         # 3. Ejecutar modelo.
         result = self.ollama_client.generate(
@@ -135,15 +126,6 @@ class AgroclimaticReasoningService:
         output_schema = (
             AgroclimaticReasoningResponse.model_json_schema()
         )
-
-        # 3. Guardar prompt para inspección.
-        output_dir = Path("outputs")
-        output_dir.mkdir(exist_ok=True)
-
-        prompt_file = output_dir / "prompt_preview_final.txt"
-
-        with prompt_file.open("w", encoding="utf-8") as file:
-            file.write(prompt)
 
         # 4. Inicializar parser y acumulador.
         parser = TopLevelJSONStreamParser()

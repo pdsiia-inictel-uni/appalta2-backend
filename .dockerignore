@@ -1,4 +1,4 @@
-# Solo entran a la imagen app/, scripts/, sql/, requirements.txt y docker-entrypoint.sh
+# Solo entran a la imagen app/, scripts/, sql/ y requirements.txt
 
 # Entornos virtuales
 venv/

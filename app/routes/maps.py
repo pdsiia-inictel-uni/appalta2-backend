@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Path
 from fastapi.responses import Response
 
 from app.services.titiler import get_cog_tilejson, get_cog_info
@@ -8,9 +8,15 @@ from app.services.rustfs import (
     get_file_content
 )
 
+from app.schemas.field_mapping import STORAGE_ID_PATTERN
+
 import json
+import logging
 import math
 
+logger = logging.getLogger(__name__)
+
+StorageId = Path(min_length=1, max_length=100, pattern=STORAGE_ID_PATTERN)
 
 router = APIRouter(
     prefix="/maps",
@@ -94,7 +100,7 @@ def calculate_ndvi_summary(storage_id: str, geojson: dict) -> dict:
     }
 
 @router.get("/{storage_id}/trees/ndvi/summary")
-def get_trees_ndvi_summary(storage_id: str):
+def get_trees_ndvi_summary(storage_id: str = StorageId):
 
     object_key = (
         f"mosaics/{storage_id}/vectors/trees_ndvi.geojson"
@@ -126,20 +132,22 @@ def get_trees_ndvi_summary(storage_id: str):
             geojson=geojson
         )
 
-    except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as e:
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        logger.exception("Error en mapas")
         raise HTTPException(
             status_code=500,
-            detail=f"Error procesando GeoJSON: {str(e)}"
+            detail="El GeoJSON de árboles no es válido."
         )
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Error en mapas")
         raise HTTPException(
             status_code=500,
-            detail=f"Error calculando resumen NDVI: {str(e)}"
+            detail="No se pudo calcular el resumen NDVI."
         )
     
 @router.get("/{storage_id}/trees/ndvi")
-def get_trees_ndvi(storage_id: str):
+def get_trees_ndvi(storage_id: str = StorageId):
 
     object_key = (
         f"mosaics/{storage_id}/vectors/trees_ndvi.geojson"
@@ -159,14 +167,15 @@ def get_trees_ndvi(storage_id: str):
             media_type="application/geo+json"
         )
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Error en mapas")
         raise HTTPException(
             status_code=500,
-            detail=f"Error al obtener GeoJSON: {str(e)}"
+            detail="No se pudo obtener el GeoJSON."
         )
 
 @router.get("/{storage_id}/rgb/info")
-async def get_rgb_info(storage_id: str):
+async def get_rgb_info(storage_id: str = StorageId):
 
     object_key = (
         f"mosaics/{storage_id}/raster/mosaic_rgb_cog.tif"
@@ -184,15 +193,16 @@ async def get_rgb_info(storage_id: str):
     except HTTPException:
         raise
 
-    except Exception as error:
+    except Exception:
+        logger.exception("Error en mapas")
         raise HTTPException(
             status_code=502,
-            detail=f"Error retrieving raster information: {str(error)}"
+            detail="No se pudo obtener la información del mosaico."
         )
 
 
 @router.get("/{flight_id}/rgb/tilejson")
-async def get_rgb_tilejson(flight_id: str):
+async def get_rgb_tilejson(flight_id: str = StorageId):
 
     object_key = (
         f"mosaics/{flight_id}/raster/mosaic_rgb_cog.tif"
@@ -210,8 +220,9 @@ async def get_rgb_tilejson(flight_id: str):
     except HTTPException:
         raise
 
-    except Exception as error:
+    except Exception:
+        logger.exception("Error en mapas")
         raise HTTPException(
             status_code=502,
-            detail=f"Error generating TileJSON: {str(error)}"
+            detail="No se pudo generar el TileJSON."
         )

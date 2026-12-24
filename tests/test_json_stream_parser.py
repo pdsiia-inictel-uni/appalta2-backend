@@ -1,29 +1,19 @@
+from app.services.json_stream_parser import TopLevelJSONStreamParser
 
-from app.services.json_stream_parser import (
-    TopLevelJSONStreamParser
-)
 
-parser = TopLevelJSONStreamParser()
+def test_sections_are_emitted_as_soon_as_they_are_complete():
+    parser = TopLevelJSONStreamParser()
+    fragments = [
+        '{"climate_interpretations":[{"period_days":7,',
+        '"interpretation":"Media de 27 °C, {normal}."}]',
+        ',"scientific_evidence":"Disponible."',
+        ',"recommendations":[{"action":"Inspeccionar hojas"}]}',
+    ]
+    completed = [section for fragment in fragments for section in parser.feed(fragment)]
+    parser.finish()
 
-fragments = [
-    '{"climate_interpretations":',
-    '[{"period_days":7,',
-    '"sensor_code":"ambient_temperature",',
-    '"interpretation":"Temperatura media de 27 °C."}]',
-    ',"scientific_evidence":"Evidencia científica disponible."',
-    ',"recommendations":[{"action":"Inspeccionar hojas"}]}'
-]
-
-print("===== PRUEBA DEL PARSER =====")
-
-for fragment in fragments:
-
-    completed = parser.feed(fragment)
-
-    for key, value in completed:
-        print(f"\nSección completada: {key}")
-        print(value)
-
-parser.finish()
-
-print("\nJSON completo correctamente recibido.")
+    assert completed == [
+        ("climate_interpretations", [{"period_days": 7, "interpretation": "Media de 27 °C, {normal}."}]),
+        ("scientific_evidence", "Disponible."),
+        ("recommendations", [{"action": "Inspeccionar hojas"}]),
+    ]

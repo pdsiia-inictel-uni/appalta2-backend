@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 
 class SensorMeasurementRequest(BaseModel):
     sensor_code: str = Field(max_length=100)
-    value: float
+    value: float = Field(allow_inf_nan=False)
 
 
 class StationEventRequest(BaseModel):

@@ -14,12 +14,9 @@ from app.models.detected_condition import DetectedLeafCondition
 from app.models.tree import Tree
 from app.schemas.diagnosis_sync import DiagnosisSyncItem
 
-from app.services.storage_images import StorageService
 
 
 logger = logging.getLogger(__name__)
-
-#storage = StorageService()
 
 class SyncConflictError(Exception):
     pass

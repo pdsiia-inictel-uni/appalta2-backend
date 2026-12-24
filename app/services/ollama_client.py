@@ -1,7 +1,11 @@
-
-import os
-import httpx
 import json
+import logging
+import os
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
 
 class OllamaClient:
     """
@@ -70,9 +74,7 @@ class OllamaClient:
             response = client.post(url, json=payload)
 
             if response.status_code != 200:
-                print("ERROR OLLAMA:")
-                print("Status:", response.status_code)
-                print("Response:", response.text)
+                logger.error("Ollama respondió %s: %s", response.status_code, response.text[:500])
 
             response.raise_for_status()
             result = response.json()
@@ -196,8 +198,7 @@ class OllamaClient:
             response = client.post(url, json=payload)
 
             if response.status_code != 200:
-                    print("HTTP:", response.status_code)
-                    print("Respuesta de Ollama:", response.text)
+                logger.error("Ollama respondió %s: %s", response.status_code, response.text[:500])
     
             response.raise_for_status()
             result = response.json()
@@ -210,5 +211,3 @@ class OllamaClient:
             )
 
         return int(token_count)
-
-

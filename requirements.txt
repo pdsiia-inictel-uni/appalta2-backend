@@ -1,22 +1,27 @@
+# Versiones probadas con la suite de tests (Python 3.11)
 # API
-fastapi
-uvicorn
-python-jose[cryptography]
-passlib[bcrypt]
-pydantic[email]
-python-multipart
-pillow
-python-dotenv
-boto3
-geopandas
-geoalchemy2
+fastapi==0.168.4
+uvicorn==0.58.0
+python-jose[cryptography]==3.5.0
+passlib[bcrypt]==1.9.6
 bcrypt==4.0.1
-python-dotenv
-sse-starlette
-fastapi-mail
-# Base de datos
-sqlalchemy
-psycopg[binary]
+pydantic[email]==2.14.4
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+python-multipart==0.0.37
+sse-starlette==4.0.1
+fastapi-mail==1.6.9
+jinja2==3.1.6
+pillow==13.0.0
+boto3==1.45.8
+# Base de datos (DATABASE_URL: postgresql+psycopg2:// o postgresql+pg8000://)
+sqlalchemy==2.1.10
+psycopg2-binary==2.9.13
+pg8000==1.31.8
+# Scripts de carga (scripts/import_*.py)
+psycopg[binary]==3.3.11
+geopandas==1.2.1
+geoalchemy2==0.21.0
 # Asistente IA (app/assistant)
 httpx==0.28.1
 tzdata==2026.4

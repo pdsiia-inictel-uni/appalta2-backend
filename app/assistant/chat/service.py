@@ -111,6 +111,8 @@ _OUT_OF_SCOPE_TEMPLATE = (
 )
 
 
+NO_STATION_MESSAGE = "Consulta una estación a la vez: indica su código, por ejemplo EST001-PALTAS."
+
 GENERAL_OUT_OF_SCOPE_TEMPLATE = (
     "No entendí tu consulta o no está relacionada con el contexto. Solo respondo sobre los "
     "datos de los sensores de las estaciones: temperatura y humedad ambiente, presión atmosférica, y temperatura, "
@@ -148,67 +150,45 @@ class StationNotFoundError(Exception):
     pass
 
 
-
 @dataclass
 class PendingSync:
     action_id: str
     user_id: str
     session_id: str
     question: str
-    status: str = "PENDING"
+    expires_at: float
 
 
 class PendingSyncManager:
+    """Sincronizaciones que la app debe confirmar: un solo uso, con vencimiento y tope en memoria."""
+
+    TTL_SECONDS = 15 * 60
+    MAX_PENDING = 1000
 
     def __init__(self):
         self._pending: dict[str, PendingSync] = {}
 
-    def create(
-        self,
-        user_id: str,
-        session_id: str,
-        question: str
-    ) -> PendingSync:
-
-        action_id = str(uuid4())
-
-        pending = PendingSync(
-            action_id=action_id,
-            user_id=user_id,
-            session_id=session_id,
-            question=question
-        )
-
-        self._pending[action_id] = pending
-
+    def create(self, user_id: str, session_id: str, question: str) -> PendingSync:
+        self._discard_expired()
+        while len(self._pending) >= self.MAX_PENDING:
+            self._pending.pop(next(iter(self._pending)))  # la más antigua
+        pending = PendingSync(str(uuid4()), user_id, session_id, question, time.monotonic() + self.TTL_SECONDS)
+        self._pending[pending.action_id] = pending
         return pending
 
-    def get(self, action_id: str):
-        return self._pending.get(action_id)
-
-    def complete(
-        self,
-        action_id: str,
-        user_id: str
-    ) -> PendingSync | None:
-
+    def take(self, action_id: str, user_id: str, session_id: str) -> PendingSync | None:
+        """Entrega y elimina la operación si es vigente y de ese usuario y sesión."""
+        self._discard_expired()
         pending = self._pending.get(action_id)
-
-        if pending is None:
+        if pending is None or pending.user_id != user_id or pending.session_id != session_id:
             return None
+        return self._pending.pop(action_id)
 
-        if pending.user_id != user_id:
-            return None
+    def _discard_expired(self) -> None:
+        now = time.monotonic()
+        for key in [k for k, p in self._pending.items() if p.expires_at <= now]:
+            del self._pending[key]
 
-        if pending.status != "PENDING":
-            return None
-
-        pending.status = "COMPLETED"
-
-        return pending
-
-    def remove(self, action_id: str):
-        self._pending.pop(action_id, None)
 
 @dataclass(frozen=True)
 class ToolExecution:
@@ -258,7 +238,7 @@ class ChatService:
         llm: LLMClient,
         repo: MeasurementRepository,
         memory: ConversationStore,
-        diagnosis_repo = SqlDiagnosisRepository ,
+        diagnosis_repo: SqlDiagnosisRepository | None = None,
         clock: Callable[[], datetime] | None = None,
     ):
         self._settings = settings
@@ -266,6 +246,7 @@ class ChatService:
         self._repo = repo
         self._memory = memory
         self._diagnosis_repo = diagnosis_repo
+        self._pending_sync = PendingSyncManager()
 
         tz = ZoneInfo(settings.timezone)
         self._clock = clock or (lambda: datetime.now(tz))
@@ -287,70 +268,32 @@ class ChatService:
         synced_records: int = 0
     ) -> AsyncIterator[ChatEvent]:
 
-        pending = self._pending_sync.get(action_id)
+        pending = self._pending_sync.take(action_id, user_id, session_id)
+        if pending is None:
+            raise ValueError("La operación de sincronización no es válida o ha expirado.")
 
-        if (
-            pending is None
-            or pending.user_id != user_id
-            or pending.session_id != session_id
-            or pending.status != "PENDING"
+        logger.info("Sincronización confirmada: session=%s records=%d", session_id, synced_records)
+        async for event in self.general_ask_stream(
+            question=pending.question, user_id=user_id, session_id=session_id, _sync_confirmed=True
         ):
-            raise ValueError(
-                "La operación de sincronización no es válida o ha expirado."
-            )
-
-        completed = self._pending_sync.complete(
-            action_id,
-            user_id
-        )
-
-        if completed is None:
-            raise ValueError(
-                "La operación de sincronización ya fue procesada."
-            )
-
-        logger.info(
-            "Sincronización confirmada: user=%s session=%s records=%d",
-            user_id,
-            session_id,
-            synced_records
-        )
-
-        try:
-            async for event in self.general_ask_stream(
-                question=completed.question,
-                user_id=user_id,
-                session_id=session_id,
-                _sync_confirmed=True
-            ):
-                yield event
-
-        finally:
-            self._pending_sync.remove(action_id)
+            yield event
 
     async def general_ask_stream(
             self, 
             question: str, 
             user_id: str, 
             session_id: str,
-            _sync_confirmed: bool = False
-            #station_code: str = None,
-            #crop_field_code: str = None
+            _sync_confirmed: bool = False,
         ) -> AsyncIterator[ChatEvent]:
             started = time.perf_counter()
-            self._pending_sync = PendingSyncManager()
             now = self._clock()
-            print(f"DEBUG now: {now}, type: {type(now)}")
             memory_key = f"{user_id}:{session_id}"
 
-            print("memory_key:", memory_key)
             # Recuperar contexto anterior
             context = self._memory.get_context(memory_key)
 
             station = None
             station_code = None
-            print("context:", context)
-            print()
             # Resolver aclaración pendiente de estación
             if context and context.pending_clarification == "station":
 
@@ -419,13 +362,7 @@ class ChatService:
            
             # Resolver aclaraciones anteriores de sensores/comandos
             if context and context.pending_clarification == "sensor_type":
-                print("\n========== SENSOR CLARIFICATION ==========")
-                print("Respuesta recibida:", question)
-                print("Pending clarification:", context.pending_clarification)
-                print("Pregunta original:", context.pending_question)
                 question = resolve_clarification(question, context) or question
-                print("Pregunta resuelta:", question)
-                print("==========================================\n")
             elif context and context.pending_clarification == "command":
                 question = resolve_command_reply(question, context.pending_question) or question
             
@@ -436,7 +373,7 @@ class ChatService:
 
     
             # Solicitar estación solamente cuando la consulta la necesita
-            if station is None and requires_station(question):
+            if station is None and (requires_station(question) or is_command(question)):
 
                 answer = "¿De qué estación deseas consultar los datos?"
 
@@ -508,14 +445,8 @@ class ChatService:
 
                 if station_toolbox is not None:
                     return station_toolbox.execute(name, arguments)
-                else:
-                    {
-                    "error": f"No se ha identificado una estacion especifica para la herramienta : {name}"
-                }
 
-                return {
-                    "error": f"No existe una herramienta disponible para: {name}"
-                }
+                return {"error": f"No se ha identificado una estación para la herramienta: {name}"}
 
             async def run_calls(calls: list[ToolCall], text: str = "") -> AsyncIterator[ChatEvent]:
                 """Ejecuta una ronda de herramientas y agrega llamadas y resultados a la conversación."""
@@ -566,7 +497,6 @@ class ChatService:
                     action_required="SYNC_DIAGNOSES",
                     action_id=pending_sync.action_id
                 )
-                print("result:", result)
                 
                 yield ChatEvent("delta", text=answer)
                 yield ChatEvent("done", result=result)
@@ -574,9 +504,6 @@ class ChatService:
             planned = [] if command else [ToolCall(c.name, c.arguments) for c in plan_tool_calls(question, context, now.date())]
 
 
-            print("\n========== TOOL PLANNING ==========")
-            print(f"Question: {question}")
-            print(f"Planned tools: {planned}")
 
             if command:
                 if command.answer:  # ayuda, comando desconocido o repregunta "¿aire o suelo?"
@@ -594,10 +521,14 @@ class ChatService:
             # Otra estación o "todas las estaciones": cada chat informa solo de su estación (respuesta fija).
             # "¿Cuánto llovió?": la estación no tiene ese sensor (respuesta fija con lo que sí mide).
             elif variable := unmeasured_variable(question):
-                answer = UNMEASURED_TEMPLATE.format(variable=variable, station_name=station.name)
+                answer = UNMEASURED_TEMPLATE.format(
+                    variable=variable, station_name=station.name if station else "La estación"
+                )
                 tool_rounds = max_rounds
             elif asks_other_station(question):
-                answer = OTHER_STATION_TEMPLATE.format(station_name=station.name)
+                answer = (
+                    OTHER_STATION_TEMPLATE.format(station_name=station.name) if station else NO_STATION_MESSAGE
+                )
                 tool_rounds = max_rounds
             # Saludo, agradecimiento o despedida sin consulta: respuesta fija (siempre "Soy AgriSense…").
             elif talk := small_talk_kind(question):
@@ -609,10 +540,6 @@ class ChatService:
                 tool_rounds = max_rounds
             # Consulta planificada por código (pregunta clara o de seguimiento de la anterior).
             elif planned:
-                 # Antes de ejecutar las herramientas.
-                print("Evaluar si erramienta necesita sicronizar")
-                print("calls_require_mobile_sync(planned):", calls_require_mobile_sync(planned))
-                print("not _sync_confirmed", not _sync_confirmed)
                 if (
                     not _sync_confirmed
                     and calls_require_mobile_sync(planned)
@@ -645,7 +572,7 @@ class ChatService:
             elif is_out_of_scope(question, context):
                 # Ni la palta ni la estación ("¿cómo estuvo el partido?") o no se entiende: se repregunta.
                 answer = GENERAL_OUT_OF_SCOPE_TEMPLATE
-                 # Rondas de herramientas + un posible recordatorio + una posible corrección.
+            # Rondas de herramientas + un posible recordatorio + una posible corrección.
             
          
             for _ in range(max_rounds + 3):
@@ -664,15 +591,9 @@ class ChatService:
                 shown = False
                 text_parts: list[str] = []
                 calls: list[ToolCall] = []
-                print()
-                print("messages:", messages)
-                print()
 
-                print("offer_tools:", offer_tools)
                 
                 async for chunk in self._llm.stream_chat(messages, tool_definitions if offer_tools else None):
-                    print("chunk:", chunk)
-                    print()
                     if chunk.tool_calls:
                         if text_parts and stream_text and not calls:
                             yield ChatEvent("reset")
@@ -691,8 +612,6 @@ class ChatService:
                     yield ChatEvent("delta", text=rest)
     
                 text = name_sensor("".join(text_parts), label).strip()
-                print("text:", text)
-                print()
                 if not calls:
                     if not executions and not reminded and offer_tools and _needs_data(text):
                         logger.warning("Respuesta con datos sin consultar herramientas; se pide reintento")
@@ -788,14 +707,6 @@ class ChatService:
                     station_code=station_code
                 )
 
-            # if new_context is not None:
-            #     new_context = replace(
-            #         new_context,
-            #         station_code=station_code,
-            #         pending_clarification=None,
-            #         pending_question=None
-            #     )
-
             self._memory.append(
                 memory_key,
                 question,
@@ -822,7 +733,6 @@ class ChatService:
 
 
     def _station_quick_replies(self) -> list[str]:
-        ## Debe buscar las estaciones operativas
         return [
             "Estación 1 - EST001-PALTAS",
             "Estación 2 - EST002-PALTAS",
@@ -875,11 +785,8 @@ class ChatService:
                 }
             )
             for call in calls:
-                print("Ejecutando:", call.name)
                 yield ChatEvent("tool", tool=call.name)
                 output = await run_in_threadpool(toolbox.execute, call.name, call.arguments)
-                print("output:", output)
-                print()
                 executions.append(ToolExecution(call.name, call.arguments, "error" not in output, output))
                 messages.append(
                     {"role": "tool", "tool_name": call.name, "content": json.dumps(output, ensure_ascii=False)}
@@ -894,9 +801,6 @@ class ChatService:
 
         planned = [] if command else [ToolCall(c.name, c.arguments) for c in plan_tool_calls(question, context, now.date())]
 
-        print("\n========== TOOL PLANNING ==========")
-        print(f"Question: {question}")
-        print(f"Planned tools: {planned}")
 
         if command:
             if command.answer:  # ayuda, comando desconocido o repregunta "¿aire o suelo?"
@@ -933,7 +837,6 @@ class ChatService:
             async for event in run_calls(planned):
                 yield event
             answer = direct_answer(len(planned))
-            print("answer:", answer)
             if asks_for_advice(question):
                 # Pide qué hacer: AgriSense no recomienda. Se muestran los datos (plantilla, sin el modelo).
                 answer = NO_ADVICE_PREFIX + (
@@ -951,33 +854,25 @@ class ChatService:
             # Ni la palta ni la estación ("¿cómo estuvo el partido?") o no se entiende: se repregunta.
             answer = _OUT_OF_SCOPE_TEMPLATE.format(station=station.name)
         
-        print("answer2:", answer)
-        print("max_rounds:", max_rounds)
         # Rondas de herramientas + un posible recordatorio + una posible corrección.
         for _ in range(max_rounds + 3):
-            print("answer for:", answer)
             if answer:
                 yield ChatEvent("delta", text=answer)
                 break
-            print("answer2 for:", answer)
             offer_tools = tool_rounds < max_rounds
             # Mientras no haya datos consultados, no se transmite: la respuesta
             # podría ser un valor inventado que hay que descartar.
             stream_text = bool(executions)
             # Si los datos no son del periodo pedido (estación sin enviar), la nota va primero, siempre.
             prefix = _adjusted_period_note(executions)
-            print("prefix:", prefix)
             # "La temperatura máxima…" → "La temperatura ambiente máxima…": el sensor siempre con su nombre completo.
             label = _queried_sensor_label(executions)
-            print("label:", label)
             namer = _SensorNamer(label)
             shown = False
             text_parts: list[str] = []
             calls: list[ToolCall] = []
         
             async for chunk in self._llm.stream_chat(messages, toolbox.definitions if offer_tools else None):
-                #print("chunk:", chunk)
-                #print()
                 if chunk.tool_calls:
                     if text_parts and stream_text and not calls:
                         yield ChatEvent("reset")
@@ -1026,8 +921,6 @@ class ChatService:
                         yield ChatEvent("reset")
                         yield ChatEvent("delta", text=prefix + text)
                 answer = prefix + text if text else _EMPTY_ANSWER
-                print("text:", text)
-                print("answer4:", answer)
                 # Una alerta seria (valor en exceso para la palta) nunca se omite, aunque el modelo la resuma.
                 if alerts := _missing_alerts_note(answer, executions):
                     answer += alerts
@@ -1053,7 +946,6 @@ class ChatService:
         else:
             answer = _EMPTY_ANSWER
             yield ChatEvent("delta", text=answer)
-        print("answer5:", answer)
         new_context = _query_context(executions)
         if pending:
             new_context = replace(context or QueryContext("aclaracion"), pending_question=pending)

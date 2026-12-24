@@ -143,7 +143,7 @@ flowchart TB
         AUTH["auth.py<br/>JWT · bcrypt"]
         RL["rate_limit.py<br/>límite de intentos"]
         MAIL["email.py<br/>plantillas Jinja + SMTP"]
-        SIG["signature.py<br/>HMAC estaciones"]
+        SIG["signature_hmac.py<br/>HMAC estaciones"]
         SSE["sse_manager.py<br/>difusión en memoria"]
     end
     subgraph data["app/database + models — SQLAlchemy"]
@@ -433,7 +433,14 @@ control, registra el esquema inicial (`001`–`005`) sin volver a ejecutarlo.
 | `006_users_unique_dni.sql` | DNI único |
 | `007_users_session_security.sql` | `password_changed_at` e índice `lower(email)` |
 
-Nuevas migraciones: agregar `sql/008_descripcion.sql` (se aplica una sola vez).
+| `008_statatios_add_ubigeo.sql` | Ubicación y UBIGEO de estaciones (requiere **PostGIS**) |
+| `009_create_tables_diagnoses_images.sql` | Diagnósticos, imágenes y condiciones de hoja |
+| `010_fields.sql`, `010_fligth.sql` | Parcelas y vuelos |
+| `011_create_agronomic_knowledge.sql` | Conocimiento científico. **Borra y recrea** el esquema `agronomic_knowledge` |
+| `0013_new_station.sql` | Estación adicional (por su nombre se ordena antes que `001`) |
+
+Nuevas migraciones: agregar `sql/014_descripcion.sql` (se aplica una sola vez). Antes de aplicar, revisar
+`setup_db --check` y tomar un respaldo.
 
 ---
 
@@ -442,10 +449,13 @@ Nuevas migraciones: agregar `sql/008_descripcion.sql` (se aplica una sola vez).
 | Tema | Medida |
 |---|---|
 | Contraseñas | bcrypt en el servidor y en el teléfono; política de complejidad en ambos |
-| Sesiones | JWT HS256 con tipo (access/refresh) e `iat`; cambio de contraseña invalida refresh tokens |
+| Sesiones | JWT HS256 con tipo (access/refresh) e `iat`; el cambio de contraseña invalida los refresh tokens y las sesiones de sincronización |
 | Fuerza bruta | 5 logins fallidos / 15 min; 3 correos / 15 min por dirección |
 | Enumeración de cuentas | Respuestas neutras en recuperación y reenvío; login de tiempo constante |
 | Estaciones | HMAC-SHA256 por estación, ventana de ±5 min y anti-replay |
+| Escritura y modelo de IA | Sincronización, parcelas, vuelos, informes, consultas científicas y chat exigen sesión |
+| Migraciones | `setup_db` no aplica scripts que borran datos en una base existente sin `--allow-destructive` |
+| Cabeceras | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; CORS solo en desarrollo |
 | Asistente | Engine de solo lectura con `statement_timeout`; la estación sale de la URL, no del modelo |
 | Transporte | HTTPS en producción; la app release rechaza HTTP |
 | Configuración | `APP_ENV=production` exige `JWT_SECRET_KEY` segura y rechaza valores `REEMPLAZAR_…` |
@@ -463,7 +473,7 @@ Tres archivos, mismo esquema en backend y app:
 |---|---|---|
 | `.env.example` | Plantilla única y documentada (`[PROD]` = valor de producción) | Sí |
 | `.env` | Desarrollo local | No |
-| `.env.production` | Servidor (`docker compose --env-file .env.production`) | No |
+| `.env.production` | Servidor (`docker compose -f docker-compose-dev.yml --env-file .env.production`) | No |
 
 ```bash
 cp .env.example .env.production                    # 1. crear
@@ -484,7 +494,8 @@ python -m scripts.check_env .env.production --connect   # opcional: prueba BD y 
 | `LLM_MODEL`, `LLM_MAX_CONCURRENCY` | — | `gemma4:e2b`, `2` |
 | `BACKEND_PORT` | — | `8000` (solo Docker Compose; el proxy apunta a este puerto) |
 | `BACKEND_BIND` | — | `127.0.0.1` (solo Docker Compose; `0.0.0.0` si el proxy está en otra máquina) |
-| `MIGRATE_ON_START` | — | `true`: aplica las migraciones pendientes al arrancar el contenedor |
+| `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | Para mapas | Credenciales de RustFS (`docker-compose-maps.yml`) |
+| `RUSTFS_PUBLIC_ENDPOINT`, `TITILER_URL` | Para mapas | URL pública de RustFS y URL interna de TiTiler |
 
 Lista completa y valores por defecto: [`.env.example`](.env.example) y `app/config/environment.py`.
 Nombres antiguos (`BACKEND_URL`, `SECRET_KEY`, `USE_CREDENTIALS`, …) se aceptan con aviso en el log.
@@ -499,11 +510,11 @@ publique `/api/palta/` hacia `http://127.0.0.1:${BACKEND_PORT}/api/` **sin buffe
 streaming del chat y de `/stations/stream`). Configuración de referencia del proxy en
 [SERVICES.md §3.5](SERVICES.md#35-proxy-https).
 
-**Contenedores** (`docker-compose.yml`, proyecto `appalta2`):
+**Contenedores** (`docker-compose-dev.yml`, proyecto `appalta2`):
 
 | Contenedor | Imagen | Función |
 |---|---|---|
-| `appalta2-backend` | `appalta2-backend:1.0.0` (se construye con el `Dockerfile`) | API; al arrancar aplica las migraciones pendientes |
+| `appalta2-backend` | `appalta2-backend:1.0.0` (se construye con el `Dockerfile`) | API (las migraciones se aplican a mano con `setup_db`) |
 | `appalta2-ollama` | `ollama/ollama:0.33.3` | Modelo de lenguaje (volumen `appalta2-ollama-models`) |
 | `appalta2-ollama-pull` | `ollama/ollama:0.33.3` | Descarga el modelo la primera vez y termina |
 
@@ -519,31 +530,30 @@ psql "$DATABASE_URL" -c "SELECT document_of_identity, count(*) FROM users GROUP 
 
 # 4. Configuración
 cp .env.example .env.production && nano .env.production
-docker compose --env-file .env.production build
-docker compose --env-file .env.production run --rm backend python -m scripts.check_env - --connect
+docker compose -f docker-compose-dev.yml --env-file .env.production build
+docker compose -f docker-compose-dev.yml --env-file .env.production run --rm backend python -m scripts.check_env - --connect
 
-# 5. Migraciones pendientes (solo consulta; se aplican solas al arrancar)
-docker compose --env-file .env.production run --rm backend python -m scripts.setup_db --check
+# 5. Migraciones pendientes (solo consulta; se aplican a mano, sin --check)
+docker compose -f docker-compose-dev.yml --env-file .env.production run --rm backend python -m scripts.setup_db --check
 
 # 6. Levantar
-docker compose --env-file .env.production up -d
-docker compose --env-file .env.production logs -f backend       # "Base de datos al día" + "Application startup complete"
-docker compose --env-file .env.production logs -f ollama-pull   # primera vez: descarga ~7 GB, termina con "success"
+docker compose -f docker-compose-dev.yml --env-file .env.production up -d
+docker compose -f docker-compose-dev.yml --env-file .env.production logs -f backend       # "Application startup complete"
+docker compose -f docker-compose-dev.yml --env-file .env.production logs -f ollama-pull   # primera vez: descarga ~7 GB, termina con "success"
 ```
 
 > Dentro del contenedor no existe el archivo: `check_env -` y `setup_db` leen las variables que Docker Compose inyecta
 > desde `.env.production` (`env_file`).
 >
-> Si una migración falla, el backend **no arranca** y Docker lo reintenta: el error está en
-> `logs backend`. Para aplicar las migraciones solo a mano, poner `MIGRATE_ON_START=false` en
-> `.env.production` y usar `run --rm backend python -m scripts.setup_db`.
+> El contenedor **no** aplica migraciones al arrancar: tras el respaldo, revisa `setup_db --check` y ejecútalo a mano
+> con `run --rm backend python -m scripts.setup_db`.
 
 **Verificar**:
 
 ```bash
 curl https://proyectos-didt.inictel-uni.edu.pe/api/palta/v1/                  # {"status":"running"}
 curl https://proyectos-didt.inictel-uni.edu.pe/api/palta/v1/assistant/health  # database y model true
-docker compose exec backend python -m scripts.assistant.run_eval              # ≥ 95 % de aciertos
+docker compose -f docker-compose-dev.yml --env-file .env.production exec backend python -m scripts.assistant.run_eval              # ≥ 95 % de aciertos
 ```
 
 Prueba de punta a punta: registrar un usuario desde la app release → abrir el enlace del correo →
@@ -556,14 +566,14 @@ iniciar sesión → abrir una estación → preguntar al asistente.
 ```bash
 git pull
 pg_dump -Fc -f appalta2_$(date +%F).dump appalta2                       # si la versión trae migraciones nuevas
-docker compose --env-file .env.production up -d --build backend         # reconstruye, migra y reinicia
-docker compose --env-file .env.production logs -f backend
+docker compose -f docker-compose-dev.yml --env-file .env.production up -d --build backend         # reconstruye y reinicia
+docker compose -f docker-compose-dev.yml --env-file .env.production logs -f backend
 ```
 
-Al subir de versión: actualizar `APP_VERSION` e `image` en `docker-compose.yml` y `VERSION` en
+Al subir de versión: actualizar `APP_VERSION` e `image` en `docker-compose-dev.yml` y `VERSION` en
 `app/main.py`. Las conversaciones del chat en curso se reinician (la memoria vive en el proceso).
 
-**Actualizar Ollama**: cambiar la etiqueta `ollama/ollama:X.Y.Z` en `docker-compose.yml`,
+**Actualizar Ollama**: cambiar la etiqueta `ollama/ollama:X.Y.Z` en `docker-compose-dev.yml`,
 `up -d ollama` y correr `scripts.assistant.run_eval` (≥ 95 %) antes de darlo por bueno.
 
 **Volver atrás**: `git checkout <versión anterior>` y repetir el `up -d --build backend`. Las
@@ -575,11 +585,11 @@ migraciones `006` y `007` son compatibles con versiones anteriores.
 
 | Tarea | Comando |
 |---|---|
-| Estado | `docker compose ps` (el backend tiene healthcheck) |
-| Logs | `docker compose logs -f backend` (rotan a 5 × 20 MB) |
-| Migraciones pendientes | `docker compose run --rm backend python -m scripts.setup_db --check` |
-| Revisar configuración | `docker compose run --rm backend python -m scripts.check_env -` |
-| Evaluación mensual del asistente | `docker compose exec backend python -m scripts.assistant.run_eval` |
+| Estado | `docker compose -f docker-compose-dev.yml --env-file .env.production ps` (el backend tiene healthcheck) |
+| Logs | `docker compose -f docker-compose-dev.yml --env-file .env.production logs -f backend` (rotan a 5 × 20 MB) |
+| Migraciones pendientes | `docker compose -f docker-compose-dev.yml --env-file .env.production run --rm backend python -m scripts.setup_db --check` |
+| Revisar configuración | `docker compose -f docker-compose-dev.yml --env-file .env.production run --rm backend python -m scripts.check_env -` |
+| Evaluación mensual del asistente | `docker compose -f docker-compose-dev.yml --env-file .env.production exec backend python -m scripts.assistant.run_eval` |
 | Respaldo diario de la BD | `pg_dump -Fc -f appalta2_$(date +%F).dump appalta2` (programar con cron) |
 
 **Escalar**: la API corre con **1 worker** porque la memoria del chat, los clientes SSE y el
@@ -598,13 +608,14 @@ En el repositorio `appalta2`:
 ```bash
 cp .env.example .env.production
 # API_BASE_URL=https://proyectos-didt.inictel-uni.edu.pe/api/palta/
+# TITILER_BASE_URL=https://proyectos-didt.inictel-uni.edu.pe/api/tiles/
 # RELEASE_KEYSTORE_FILE, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD
 
 # Keystore (UNA vez; guardarlo con respaldo fuera del repo: sin él no se puede actualizar la app)
 keytool -genkeypair -v -keystore appalta2-release.jks -alias appalta2 -keyalg RSA -keysize 4096 -validity 10000
 
-./gradlew bundleRelease     # AAB para Play Store: app/build/outputs/bundle/release/
-./gradlew assembleRelease   # APK firmado para instalar directo: app/build/outputs/apk/release/
+./gradlew bundleProductionRelease     # AAB para Play Store: app/build/outputs/bundle/productionRelease/
+./gradlew assembleProductionRelease   # APK firmado: app/build/outputs/apk/production/release/
 ```
 
 Antes de cada publicación: subir `versionCode` (y `versionName`) en `app/build.gradle.kts` y
@@ -622,7 +633,7 @@ verificar que `app/src/main/assets/leaf_mt_damage_classifier.tflite` esté prese
 - [ ] Gmail con contraseña de aplicación (16 caracteres); `check_env --connect` OK
 - [ ] `setup_db --check` sin pendientes
 - [ ] Proxy HTTPS con buffering desactivado para `/stream`, apuntando a `127.0.0.1:${BACKEND_PORT}`
-- [ ] `docker compose ps`: `appalta2-backend` healthy, `appalta2-ollama` healthy, `ollama-pull` Exited (0)
+- [ ] `docker compose -f docker-compose-dev.yml --env-file .env.production ps`: `appalta2-backend` healthy, `appalta2-ollama` healthy, `ollama-pull` Exited (0)
 - [ ] Healthchecks OK y `run_eval` ≥ 95 %
 - [ ] Respaldo diario de la BD programado
 

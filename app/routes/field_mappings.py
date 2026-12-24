@@ -10,6 +10,7 @@ from app.schemas.field_mapping import (
     FieldMappingResponse,
 )
 
+from app.services import auth
 
 router = APIRouter(
     prefix="/field-mappings",
@@ -24,6 +25,7 @@ router = APIRouter(
 )
 def create_field_mapping(
     payload: FieldMappingCreate,
+    email: str = Depends(auth.verify_token),
     db: Session = Depends(get_db),
 ):
     # Si el escritorio reintenta con el mismo UUID,

@@ -4,7 +4,6 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
-    Text,
     Float,
     DateTime,
     ForeignKey,
